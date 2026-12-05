@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --horhom-cream: #FAF4E6;
+    --horhom-cream-logo: #FAF1DF;
+    --horhom-cream-soft: #F3EAD6;
+    --horhom-surface: #FFFFFF;
+    --horhom-border: #E8DEC8;
+    --horhom-green: #2F7A4D;
+    --horhom-green-hover: #25623D;
+    --horhom-green-soft: #EDF6EE;
+    --horhom-ink: #2F1D12;
+    --horhom-muted: #6D5748;
+  }
+
+  body {
+    font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+    background-color: var(--horhom-cream);
+    color: var(--horhom-ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+}
+
+.font-display {
+  font-family: 'Mali', 'Noto Sans Thai', system-ui, sans-serif;
+}
+
+.font-num {
+  font-family: 'JetBrains Mono', 'Noto Sans Thai', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

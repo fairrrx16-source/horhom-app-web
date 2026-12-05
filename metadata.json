@@ -1,0 +1,6 @@
+{
+  "name": "Horhom — ระบบจัดการร้านขายข้าว",
+  "description": "เว็บแอปจัดการร้านขายข้าวขนาดเล็ก Horhom สำหรับรับออเดอร์ จัดการวัตถุดิบ คำนวณต้นทุนกำไร และบันทึกรายรับ-รายจ่าย ใช้งานได้ทุกอุปกรณ์",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
