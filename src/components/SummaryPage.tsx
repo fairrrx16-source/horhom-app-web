@@ -18,7 +18,9 @@ import { Order, ShopData, StockPurchase, Transaction } from '../types';
 import {
   formatBaht,
   formatQty,
+  formatThaiDate,
   formatThaiDateTime,
+  getBangkokDateString,
   getDeliverySlotLabel,
   getPeriodSummary,
   matchesQuery,
@@ -77,6 +79,37 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({
     }
     return Array.from(map.values()).sort((a, b) => b.qty - a.qty);
   }, [summary.orders]);
+
+  const dailyBreakdown = useMemo(() => {
+    const map = new Map<
+      string,
+      { date: string; orderCount: number; sales: number; expenses: number; net: number }
+    >();
+    const ensure = (d: string) => {
+      let cur = map.get(d);
+      if (!cur) {
+        cur = { date: d, orderCount: 0, sales: 0, expenses: 0, net: 0 };
+        map.set(d, cur);
+      }
+      return cur;
+    };
+    for (const o of summary.orders) {
+      const d = getBangkokDateString(new Date(o.createdAt));
+      const cur = ensure(d);
+      cur.orderCount += 1;
+      cur.sales += o.totalAmount;
+    }
+    for (const tx of summary.transactions) {
+      const d = tx.date || getBangkokDateString(new Date(tx.createdAt));
+      const cur = ensure(d);
+      if (tx.type === 'รายรับ') cur.net += tx.amount;
+      else {
+        cur.expenses += tx.amount;
+        cur.net -= tx.amount;
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
+  }, [summary.orders, summary.transactions]);
 
   const filteredSales = useMemo(
     () =>
@@ -181,6 +214,26 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Helpful Banner when viewing Today with existing backdated records */}
+      {period === 'today' &&
+        summary.orders.length === 0 &&
+        summary.transactions.length === 0 &&
+        (data.orders.length > 0 || data.transactions.length > 0) && (
+          <div className="rounded-3xl bg-[#FFF4E6] border border-[#F0C98D] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-sm font-medium text-[#753906]">
+              มีข้อมูลออเดอร์/บัญชีจากวันก่อนหน้าอยู่ในระบบ ({data.orders.length} ออเดอร์ ·{' '}
+              {data.transactions.length} รายการ)
+            </p>
+            <button
+              type="button"
+              onClick={() => onChangePeriod('all')}
+              className="min-h-[42px] px-4 py-2 rounded-2xl bg-[#C85A1E] hover:bg-[#A84A16] text-white text-sm font-semibold whitespace-nowrap shrink-0"
+            >
+              ดูสรุปทั้งหมดรวมย้อนหลัง
+            </button>
+          </div>
+        )}
 
       {/* Main 3 Verdict Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -296,6 +349,44 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({
           )}
         </div>
       </div>
+
+      {/* Daily Breakdown (Useful for checking historical backdated days) */}
+      {dailyBreakdown.length > 0 && (
+        <section className="rounded-3xl bg-white border border-[#E8DEC8] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E8DEC8] flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold text-[#2F1D12]">
+              สรุปยอดขายและกำไรแยกตามวัน ({dailyBreakdown.length} วัน)
+            </h2>
+            <span className="text-xs text-[#6D5748]">เรียงจากวันล่าสุด</span>
+          </div>
+          <div className="divide-y divide-[#E8DEC8]">
+            {dailyBreakdown.map((day) => (
+              <div
+                key={day.date}
+                className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="font-bold text-[#2F1D12]">{formatThaiDate(day.date)}</span>
+                  <span className="text-xs text-[#6D5748] tabular-nums">
+                    ({day.orderCount} ออเดอร์)
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-num tabular-nums text-xs sm:text-sm">
+                  <span className="text-[#8A5D08]">ขาย {formatBaht(day.sales)}</span>
+                  <span className="text-[#A34220]">จ่าย {formatBaht(day.expenses)}</span>
+                  <span
+                    className={`font-bold ${
+                      day.net >= 0 ? 'text-[#2F7A4D]' : 'text-red-700'
+                    }`}
+                  >
+                    สุทธิ {formatBaht(day.net)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* History Explorer */}
       <section className="rounded-3xl bg-white border border-[#E8DEC8] overflow-hidden">
@@ -493,7 +584,7 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({
                       {' · '}
                       {tx.category}
                       {' · '}
-                      {formatThaiDateTime(tx.createdAt)}
+                      <span className="font-semibold">{formatThaiDate(tx.date)}</span>
                     </p>
                     <p className="mt-0.5 font-medium text-[#2F1D12]">{tx.description}</p>
                   </div>

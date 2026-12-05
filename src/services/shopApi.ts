@@ -12,7 +12,12 @@ import {
   TransactionType,
   UndoAction,
 } from '../types';
-import { getBangkokDateString, getMenuCostPerServing } from '../utils/shopCalculations';
+import {
+  buildIsoForBangkokDate,
+  getBangkokDateString,
+  getMenuCostPerServing,
+  isValidDateString,
+} from '../utils/shopCalculations';
 import { createStarterShopData } from '../utils/starterData';
 import {
   applyClearDeletedRecords,
@@ -301,6 +306,9 @@ export async function createOrderApi(params: {
   customerName: string;
   customerPhone: string;
   customerAddress: string;
+  orderDate?: string;
+  status?: OrderStatus;
+  deductStock?: boolean;
 }): Promise<{ shopData: ShopData; undoAction?: UndoAction }> {
   const current = getInitialLocalShopData();
   const entries = Object.entries(params.cart || {}).filter(
@@ -312,12 +320,21 @@ export async function createOrderApi(params: {
 
   const now = new Date();
   const todayStr = getBangkokDateString(now);
-  const todayOrderCount = current.orders.filter(
-    (o) => getBangkokDateString(new Date(o.createdAt)) === todayStr
+  const targetDateStr = isValidDateString(params.orderDate)
+    ? params.orderDate.trim()
+    : todayStr;
+  const deliverySlot: DeliverySlot | undefined =
+    params.deliverySlot === '11:00-12:00' || params.deliverySlot === '18:00-19:00'
+      ? params.deliverySlot
+      : undefined;
+  const orderCreatedAt = buildIsoForBangkokDate(targetDateStr, deliverySlot);
+
+  const dateOrderCount = current.orders.filter(
+    (o) => getBangkokDateString(new Date(o.createdAt)) === targetDateStr
   ).length;
 
-  const orderNumber = `${todayStr.replace(/-/g, '').slice(4)}-${String(
-    todayOrderCount + 1
+  const orderNumber = `${targetDateStr.replace(/-/g, '').slice(4)}-${String(
+    dateOrderCount + 1
   ).padStart(3, '0')}`;
   const orderId = `ord-${now.getTime()}`;
 
@@ -345,29 +362,33 @@ export async function createOrderApi(params: {
   const totalCost = items.reduce((s, i) => s + i.lineCost, 0);
   const profit = totalAmount - totalCost;
 
-  const deliverySlot: DeliverySlot | undefined =
-    params.deliverySlot === '11:00-12:00' || params.deliverySlot === '18:00-19:00'
-      ? params.deliverySlot
-      : undefined;
   const customerName = params.customerName.trim() || undefined;
   const customerPhone = params.customerPhone.trim() || undefined;
   const customerAddress = params.customerAddress.trim() || undefined;
   const note = params.note.trim() || undefined;
+  const orderStatus: OrderStatus =
+    params.status === 'เสร็จแล้ว' || params.status === 'กำลังทำ'
+      ? params.status
+      : targetDateStr < todayStr
+      ? 'เสร็จแล้ว'
+      : 'กำลังทำ';
+  const shouldDeductStock = params.deductStock !== false;
 
   const newOrder: Order = {
     id: orderId,
     orderNumber,
-    createdAt: now.toISOString(),
+    createdAt: orderCreatedAt,
     items,
     totalAmount,
     totalCost,
     profit,
-    status: 'กำลังทำ',
+    status: orderStatus,
     deliverySlot,
     customerName,
     customerPhone,
     customerAddress,
     note,
+    stockDeducted: shouldDeductStock,
   };
 
   const txId = `tx-${now.getTime()}`;
@@ -378,8 +399,8 @@ export async function createOrderApi(params: {
 
   const linkedTx: Transaction = {
     id: txId,
-    date: todayStr,
-    createdAt: now.toISOString(),
+    date: targetDateStr,
+    createdAt: orderCreatedAt,
     type: 'รายรับ',
     category: 'รายได้จากการขาย',
     description: `ออเดอร์ #${orderNumber}${
@@ -390,13 +411,15 @@ export async function createOrderApi(params: {
   };
 
   const usedMap = new Map<string, number>();
-  for (const item of items) {
-    for (const r of current.recipes) {
-      if (r.menuId === item.menuId) {
-        usedMap.set(
-          r.ingredientId,
-          (usedMap.get(r.ingredientId) || 0) + r.quantityPerServing * item.qty
-        );
+  if (shouldDeductStock) {
+    for (const item of items) {
+      for (const r of current.recipes) {
+        if (r.menuId === item.menuId) {
+          usedMap.set(
+            r.ingredientId,
+            (usedMap.get(r.ingredientId) || 0) + r.quantityPerServing * item.qty
+          );
+        }
       }
     }
   }
@@ -433,6 +456,9 @@ export async function createOrderApi(params: {
     orderId,
     txId,
     orderNumber,
+    orderDate: targetDateStr,
+    status: orderStatus,
+    deductStock: shouldDeductStock,
   });
   return { shopData: saved, undoAction };
 }
@@ -456,6 +482,7 @@ export async function recordStockPurchaseApi(params: {
   totalCost: number;
   supplierNote: string;
   recordExpense: boolean;
+  purchaseDate?: string;
 }): Promise<ShopData> {
   const current = getInitialLocalShopData();
   const targetIng = current.ingredients.find((i) => i.id === params.ingredientId);
@@ -470,6 +497,10 @@ export async function recordStockPurchaseApi(params: {
   }
 
   const now = new Date();
+  const targetDateStr = isValidDateString(params.purchaseDate)
+    ? params.purchaseDate.trim()
+    : getBangkokDateString(now);
+  const createdAtIso = buildIsoForBangkokDate(targetDateStr);
   const unitCost = Number((totalCost / qtyAdded).toFixed(4));
   const existingValue = Math.max(0, targetIng.stockQty) * targetIng.costPerUnit;
   const newQty = Number((targetIng.stockQty + qtyAdded).toFixed(3));
@@ -485,7 +516,7 @@ export async function recordStockPurchaseApi(params: {
   const purchaseId = `pur-${now.getTime()}`;
   const purchase: StockPurchase = {
     id: purchaseId,
-    createdAt: now.toISOString(),
+    createdAt: createdAtIso,
     ingredientId: targetIng.id,
     ingredientName: targetIng.name,
     qtyAdded,
@@ -496,11 +527,12 @@ export async function recordStockPurchaseApi(params: {
   };
 
   const nextTransactions = [...current.transactions];
-  if (params.recordExpense) {
+  const txId = params.recordExpense ? `tx-${now.getTime()}` : undefined;
+  if (txId) {
     nextTransactions.push({
-      id: `tx-${now.getTime()}`,
-      date: getBangkokDateString(now),
-      createdAt: now.toISOString(),
+      id: txId,
+      date: targetDateStr,
+      createdAt: createdAtIso,
       type: 'รายจ่าย',
       category: 'ค่าวัตถุดิบ',
       description: `ซื้อ${targetIng.name} ${qtyAdded} ${targetIng.unit}${
@@ -521,7 +553,8 @@ export async function recordStockPurchaseApi(params: {
   syncToServerBestEffort('/api/stock-purchases', 'POST', {
     ...params,
     purchaseId,
-    txId: params.recordExpense ? `tx-${now.getTime()}` : undefined,
+    txId,
+    purchaseDate: targetDateStr,
   });
   return saved;
 }
@@ -585,11 +618,14 @@ export async function addTransactionApi(params: {
   }
 
   const now = new Date();
+  const targetDateStr = isValidDateString(params.date)
+    ? params.date.trim()
+    : getBangkokDateString(now);
   const txId = `tx-${now.getTime()}`;
   const tx: Transaction = {
     id: txId,
-    date: params.date || getBangkokDateString(now),
-    createdAt: now.toISOString(),
+    date: targetDateStr,
+    createdAt: buildIsoForBangkokDate(targetDateStr),
     type: params.type,
     category: params.category || 'อื่น ๆ',
     description: params.description.trim() || params.category || 'รายการร้าน',

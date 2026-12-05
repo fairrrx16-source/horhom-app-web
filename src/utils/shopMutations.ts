@@ -1,7 +1,7 @@
 import type {
   DeletedRecord,
   ShopData,
-} from '../types';
+} from '../types.ts';
 
 function makeTrashId(providedId?: string): string {
   if (typeof providedId === 'string' && providedId.trim()) {
@@ -24,13 +24,15 @@ export function applyDeleteOrder(data: ShopData, orderId: string, trashId?: stri
 
   const linkedTx = data.transactions.find((t) => t.relatedId === orderId);
   const usedMap = new Map<string, number>();
-  for (const item of order.items) {
-    for (const r of data.recipes) {
-      if (r.menuId === item.menuId) {
-        usedMap.set(
-          r.ingredientId,
-          (usedMap.get(r.ingredientId) || 0) + r.quantityPerServing * item.qty
-        );
+  if (order.stockDeducted !== false) {
+    for (const item of order.items) {
+      for (const r of data.recipes) {
+        if (r.menuId === item.menuId) {
+          usedMap.set(
+            r.ingredientId,
+            (usedMap.get(r.ingredientId) || 0) + r.quantityPerServing * item.qty
+          );
+        }
       }
     }
   }

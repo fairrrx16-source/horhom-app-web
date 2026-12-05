@@ -20,6 +20,7 @@ import {
   MainTab,
   MenuItem,
   Order,
+  OrderStatus,
   RecipeItem,
   ShopData,
   StockPurchase,
@@ -166,6 +167,9 @@ export default function App() {
     customerName: string;
     customerPhone: string;
     customerAddress: string;
+    orderDate?: string;
+    status?: OrderStatus;
+    deductStock?: boolean;
   }) => {
     try {
       setIsSaving(true);
@@ -248,6 +252,7 @@ export default function App() {
     totalCost: number;
     supplierNote: string;
     recordExpense: boolean;
+    purchaseDate?: string;
   }) => {
     try {
       setIsSaving(true);

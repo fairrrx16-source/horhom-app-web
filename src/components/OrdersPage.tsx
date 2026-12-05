@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CalendarDays,
   CheckCircle2,
   Clock,
   Flame,
@@ -16,11 +17,21 @@ import {
   User,
   Utensils,
 } from 'lucide-react';
-import { DeliverySlot, MenuItem, Order, RecipeItem, ShopData, UndoAction } from '../types';
+import {
+  DeliverySlot,
+  MenuItem,
+  Order,
+  OrderStatus,
+  RecipeItem,
+  ShopData,
+  UndoAction,
+} from '../types';
 import {
   DELIVERY_SLOTS,
   formatBaht,
-  formatThaiTime,
+  formatThaiDate,
+  formatThaiDateTime,
+  getBangkokDateString,
   getDefaultDeliverySlot,
   getDeliverySlotLabel,
   getMenuCostPerServing,
@@ -28,6 +39,7 @@ import {
   getSortedPopularMenus,
   getTodayMetrics,
   matchesQuery,
+  shiftBangkokDateString,
 } from '../utils/shopCalculations';
 import { getMenuTheme } from './HorhomLogo';
 import { MenuRecipeModal } from './MenuRecipeModal';
@@ -43,6 +55,9 @@ interface OrdersPageProps {
     customerName: string;
     customerPhone: string;
     customerAddress: string;
+    orderDate?: string;
+    status?: OrderStatus;
+    deductStock?: boolean;
   }) => Promise<void>;
   onCompleteOrder: (order: Order) => void;
   onDeleteOrder: (order: Order) => void;
@@ -66,8 +81,14 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   onOpenTrash,
   onSaveMenuAndRecipe,
 }) => {
+  const todayStr = getBangkokDateString();
+  const yesterdayStr = shiftBangkokDateString(-1);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<Record<string, number>>({});
+  const [orderDate, setOrderDate] = useState<string>(() => todayStr);
+  const [markDoneImmediately, setMarkDoneImmediately] = useState<boolean>(false);
+  const [deductStock, setDeductStock] = useState<boolean>(true);
   const [deliverySlot, setDeliverySlot] = useState<DeliverySlot | undefined>(() =>
     getDefaultDeliverySlot()
   );
@@ -77,7 +98,23 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const [note, setNote] = useState('');
   const [orderFilter, setOrderFilter] = useState<'all' | 'pending' | 'done'>('all');
   const [slotFilter, setSlotFilter] = useState<'all' | DeliverySlot>('all');
+  const [listScope, setListScope] = useState<'selectedDate' | 'today' | 'all'>('selectedDate');
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+
+  const isBackdated = orderDate !== todayStr;
+
+  const handleOrderDateChange = (nextDate: string) => {
+    const clean = nextDate || todayStr;
+    setOrderDate(clean);
+    if (clean < todayStr) {
+      setMarkDoneImmediately(true);
+      setDeductStock(false);
+    } else {
+      setMarkDoneImmediately(false);
+      setDeductStock(true);
+    }
+    setListScope('selectedDate');
+  };
 
   const popularMenus = useMemo(
     () => getSortedPopularMenus(data.menus, data.orders),
@@ -92,8 +129,29 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
   const todayMetrics = useMemo(() => getTodayMetrics(data), [data]);
 
-  const filteredTodayOrders = useMemo(() => {
-    return todayMetrics.todayOrders.filter((o) => {
+  const scopedOrders = useMemo(() => {
+    const base =
+      listScope === 'all'
+        ? [...data.orders]
+        : listScope === 'today'
+        ? data.orders.filter(
+            (o) => getBangkokDateString(new Date(o.createdAt)) === todayStr
+          )
+        : data.orders.filter(
+            (o) => getBangkokDateString(new Date(o.createdAt)) === orderDate
+          );
+    return base.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [data.orders, listScope, orderDate, todayStr]);
+
+  const scopedTotalSales = useMemo(
+    () => scopedOrders.reduce((s, o) => s + o.totalAmount, 0),
+    [scopedOrders]
+  );
+
+  const filteredScopedOrders = useMemo(() => {
+    return scopedOrders.filter((o) => {
       if (orderFilter === 'pending' && o.status !== 'กำลังทำ') return false;
       if (orderFilter === 'done' && o.status !== 'เสร็จแล้ว') return false;
       if (slotFilter !== 'all' && o.deliverySlot !== slotFilter) return false;
@@ -111,7 +169,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         o.note
       );
     });
-  }, [todayMetrics.todayOrders, orderFilter, slotFilter, searchQuery]);
+  }, [scopedOrders, orderFilter, slotFilter, searchQuery]);
 
   const cartItems = useMemo(() => {
     return Object.entries(cart)
@@ -157,6 +215,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
       customerName,
       customerPhone,
       customerAddress,
+      orderDate,
+      status: markDoneImmediately ? 'เสร็จแล้ว' : 'กำลังทำ',
+      deductStock,
     });
     setCart({});
     setDeliverySlot(getDefaultDeliverySlot());
@@ -361,9 +422,90 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
             )}
           </div>
 
+          {/* Always-visible Bill Date Picker (Supports Past Dates Before Website) */}
+          <div className="mt-3 pb-3 border-b border-[#E8DEC8] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="order-bill-date"
+                className="text-xs font-semibold text-[#6D5748] flex items-center gap-1.5"
+              >
+                <CalendarDays className="w-3.5 h-3.5 text-[#2F7A4D]" />
+                <span>วันที่ขาย / ออกบิล (ลงย้อนหลังได้)</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleOrderDateChange(todayStr)}
+                  className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    orderDate === todayStr
+                      ? 'bg-[#2F7A4D] border-[#2F7A4D] text-white'
+                      : 'bg-[#FAF4E6] border-[#E8DEC8] text-[#4B3425]'
+                  }`}
+                >
+                  วันนี้
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOrderDateChange(yesterdayStr)}
+                  className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    orderDate === yesterdayStr
+                      ? 'bg-[#C85A1E] border-[#C85A1E] text-white'
+                      : 'bg-[#FAF4E6] border-[#E8DEC8] text-[#4B3425]'
+                  }`}
+                >
+                  เมื่อวาน
+                </button>
+              </div>
+            </div>
+            <input
+              id="order-bill-date"
+              type="date"
+              max={todayStr}
+              value={orderDate}
+              onChange={(e) => handleOrderDateChange(e.target.value)}
+              className={`w-full min-h-[44px] px-3.5 py-2 rounded-2xl border font-num text-sm focus:outline-none ${
+                isBackdated
+                  ? 'border-[#F0C98D] bg-[#FFF4E6] text-[#8F470A] font-bold focus:border-[#C85A1E]'
+                  : 'border-[#E8DEC8] bg-[#FAF4E6] text-[#2F1D12] focus:border-[#2F7A4D]'
+              }`}
+            />
+            {isBackdated && (
+              <p className="text-xs font-semibold text-[#8F470A] bg-[#FFF4E6] border border-[#F0C98D] rounded-xl px-3 py-1.5">
+                กำลังบันทึกบิลย้อนหลัง: วันที่ {formatThaiDate(orderDate)}
+              </p>
+            )}
+
+            <div className="rounded-2xl bg-[#FAF4E6] border border-[#E8DEC8] px-3 py-2 space-y-1.5">
+              <label className="flex items-center gap-2.5 text-xs font-medium text-[#2F1D12] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={markDoneImmediately}
+                  onChange={(e) => setMarkDoneImmediately(e.target.checked)}
+                  className="w-4 h-4 accent-[#2F7A4D]"
+                />
+                <span>บันทึกเป็น “เสร็จแล้ว / ส่งแล้ว” ทันที</span>
+              </label>
+              <label className="flex items-center gap-2.5 text-xs font-medium text-[#2F1D12] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={deductStock}
+                  onChange={(e) => setDeductStock(e.target.checked)}
+                  className="w-4 h-4 accent-[#2F7A4D]"
+                />
+                <span>
+                  {isBackdated
+                    ? 'หักสต็อกวัตถุดิบปัจจุบันด้วย (ติ๊กถ้ายังไม่ได้หัก)'
+                    : 'หักสต็อกวัตถุดิบอัตโนมัติ'}
+                </span>
+              </label>
+            </div>
+          </div>
+
           {cartItems.length === 0 ? (
-            <div className="py-10 text-center text-sm text-[#6D5748]">
-              แตะที่เมนูอาหารด้านซ้ายเพื่อเพิ่มลงในออเดอร์
+            <div className="py-8 text-center text-sm text-[#6D5748] px-2">
+              {isBackdated
+                ? `เลือกวันที่ ${formatThaiDate(orderDate)} แล้ว — แตะเมนูด้านซ้ายเพื่อลงยอดขาย/ออเดอร์ย้อนหลัง`
+                : 'แตะที่เมนูอาหารด้านซ้ายเพื่อเพิ่มลงในออเดอร์'}
             </div>
           ) : (
             <>
@@ -533,40 +675,77 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         </div>
       </div>
 
-      {/* Today's Orders List */}
+      {/* Scoped Orders List (Today / Selected Backdate / All) */}
       <section className="rounded-3xl bg-white border border-[#E8DEC8] overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E8DEC8] space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-bold text-[#2F1D12]">
-                รายการออเดอร์วันนี้
+                {listScope === 'all'
+                  ? 'รายการออเดอร์ทั้งหมด'
+                  : listScope === 'today'
+                  ? 'รายการออเดอร์วันนี้'
+                  : isBackdated
+                  ? `บิลย้อนหลังวันที่ ${formatThaiDate(orderDate)}`
+                  : 'รายการออเดอร์วันนี้'}
               </h2>
-              <p className="text-xs text-[#6D5748] mt-0.5">
-                ยอดขายวันนี้ {formatBaht(todayMetrics.todaySales)} · ทั้งหมด {todayMetrics.todayOrderCount} ออเดอร์
+              <p className="text-xs text-[#6D5748] mt-0.5 tabular-nums">
+                ยอดขายช่วงที่เลือก {formatBaht(scopedTotalSales)} · {scopedOrders.length} ออเดอร์
               </p>
             </div>
 
-            <div className="flex items-center gap-1 p-1 bg-[#FAF4E6] border border-[#E8DEC8] rounded-2xl self-start">
-              {(
-                [
-                  { id: 'all', label: 'ทั้งหมด' },
-                  { id: 'pending', label: `กำลังทำ (${todayMetrics.pendingOrders.length})` },
-                  { id: 'done', label: 'เสร็จแล้ว' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setOrderFilter(tab.id)}
-                  className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
-                    orderFilter === tab.id
-                      ? 'bg-[#2F7A4D] text-white'
-                      : 'text-[#6D5748] hover:text-[#2F1D12]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 p-1 bg-[#FAF4E6] border border-[#E8DEC8] rounded-2xl">
+                {(
+                  [
+                    {
+                      id: 'selectedDate',
+                      label: isBackdated ? formatThaiDate(orderDate) : 'วันนี้',
+                    },
+                    ...(isBackdated ? [{ id: 'today' as const, label: 'วันนี้' }] : []),
+                    { id: 'all', label: `ทั้งหมด (${data.orders.length})` },
+                  ] as const
+                ).map((scope) => (
+                  <button
+                    key={scope.id}
+                    type="button"
+                    onClick={() => setListScope(scope.id)}
+                    className={`min-h-[38px] px-3 py-1 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                      listScope === scope.id
+                        ? 'bg-[#2F1D12] text-white'
+                        : 'text-[#6D5748] hover:text-[#2F1D12]'
+                    }`}
+                  >
+                    {scope.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1 p-1 bg-[#FAF4E6] border border-[#E8DEC8] rounded-2xl">
+                {(
+                  [
+                    { id: 'all', label: 'ทุกสถานะ' },
+                    {
+                      id: 'pending',
+                      label: `กำลังทำ (${scopedOrders.filter((o) => o.status === 'กำลังทำ').length})`,
+                    },
+                    { id: 'done', label: 'เสร็จแล้ว' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setOrderFilter(tab.id)}
+                    className={`min-h-[38px] px-3 py-1 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                      orderFilter === tab.id
+                        ? 'bg-[#2F7A4D] text-white'
+                        : 'text-[#6D5748] hover:text-[#2F1D12]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -582,10 +761,10 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                     : 'bg-[#FAF4E6] border-[#E8DEC8] text-[#4B3425] hover:bg-[#F3EAD6]'
                 }`}
               >
-                ทุกรอบ ({todayMetrics.todayOrders.length})
+                ทุกรอบ ({scopedOrders.length})
               </button>
               {DELIVERY_SLOTS.map((slot) => {
-                const count = todayMetrics.todayOrders.filter(
+                const count = scopedOrders.filter(
                   (o) => o.deliverySlot === slot.id
                 ).length;
                 const active = slotFilter === slot.id;
@@ -608,13 +787,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           </div>
         </div>
 
-        {filteredTodayOrders.length === 0 ? (
+        {filteredScopedOrders.length === 0 ? (
           <div className="p-8 text-center text-sm text-[#6D5748]">
-            ยังไม่มีออเดอร์ในหมวดนี้สำหรับวันนี้
+            ยังไม่มีออเดอร์ในวันที่หรือหมวดที่เลือก
           </div>
         ) : (
           <div className="divide-y divide-[#E8DEC8]">
-            {filteredTodayOrders.map((order) => (
+            {filteredScopedOrders.map((order) => (
               <div
                 key={order.id}
                 className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -648,7 +827,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                     )}
                     <span className="text-[#6D5748]">·</span>
                     <span className="text-[#6D5748] tabular-nums text-xs">
-                      สั่ง {formatThaiTime(order.createdAt)} น.
+                      {formatThaiDateTime(order.createdAt)} น.
                     </span>
                   </div>
 

@@ -49,6 +49,49 @@ export function getBangkokDateString(date: Date = new Date()): string {
   }).format(date);
 }
 
+export function isValidDateString(value?: string): value is string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+}
+
+export function shiftBangkokDateString(daysDelta: number): string {
+  const todayStr = getBangkokDateString();
+  const base = new Date(`${todayStr}T12:00:00+07:00`);
+  base.setDate(base.getDate() + daysDelta);
+  return getBangkokDateString(base);
+}
+
+export function buildIsoForBangkokDate(
+  dateStr?: string,
+  slot?: DeliverySlot
+): string {
+  const now = new Date();
+  const todayStr = getBangkokDateString(now);
+  const clean = isValidDateString(dateStr) ? dateStr.trim() : todayStr;
+  if (clean === todayStr) {
+    return now.toISOString();
+  }
+  const timePart =
+    slot === '11:00-12:00'
+      ? '11:30:00'
+      : slot === '18:00-19:00'
+      ? '18:30:00'
+      : '12:00:00';
+  const parsed = new Date(`${clean}T${timePart}+07:00`);
+  return Number.isNaN(parsed.getTime()) ? now.toISOString() : parsed.toISOString();
+}
+
+export function formatThaiDate(dateStr: string): string {
+  if (!isValidDateString(dateStr)) return dateStr;
+  const parsed = new Date(`${dateStr}T12:00:00+07:00`);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return new Intl.DateTimeFormat('th-TH', {
+    timeZone: 'Asia/Bangkok',
+    day: 'numeric',
+    month: 'short',
+    year: '2-digit',
+  }).format(parsed);
+}
+
 export function formatThaiDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;

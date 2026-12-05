@@ -12,7 +12,7 @@ import {
 import { ShopData, Transaction, TransactionType, UndoAction } from '../types';
 import {
   formatBaht,
-  formatThaiDateTime,
+  formatThaiDate,
   getBangkokDateString,
   matchesQuery,
 } from '../utils/shopCalculations';
@@ -92,7 +92,11 @@ export const LedgerPage: React.FC<LedgerPageProps> = ({
 
   const filteredTx = useMemo(() => {
     return [...data.transactions]
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .sort((a, b) => {
+        const dateDiff = (b.date || '').localeCompare(a.date || '');
+        if (dateDiff !== 0) return dateDiff;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      })
       .filter((t) => {
         if (filterType !== 'all' && t.type !== filterType) return false;
         return matchesQuery(searchQuery, t.description, t.category, t.type, t.date);
@@ -237,6 +241,7 @@ export const LedgerPage: React.FC<LedgerPageProps> = ({
               </label>
               <input
                 type="date"
+                max={getBangkokDateString()}
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl border border-[#E8DEC8] bg-[#FAF4E6] font-num text-sm focus:outline-none focus:border-[#2F7A4D]"
@@ -328,7 +333,7 @@ export const LedgerPage: React.FC<LedgerPageProps> = ({
                       <span>·</span>
                       <span>{tx.category}</span>
                       <span>·</span>
-                      <span className="tabular-nums">{formatThaiDateTime(tx.createdAt)}</span>
+                      <span className="tabular-nums font-semibold">{formatThaiDate(tx.date)}</span>
                     </div>
                     <p className="mt-1 font-semibold text-base text-[#2F1D12] truncate">
                       {tx.description}

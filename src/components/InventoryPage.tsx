@@ -18,6 +18,7 @@ import {
   formatBaht,
   formatQty,
   formatThaiDateTime,
+  getBangkokDateString,
   getLowStockIngredients,
   getMenuCostPerServing,
   matchesQuery,
@@ -34,6 +35,7 @@ interface InventoryPageProps {
     totalCost: number;
     supplierNote: string;
     recordExpense: boolean;
+    purchaseDate?: string;
   }) => Promise<void>;
   onSaveIngredient: (ingredient: Ingredient, isNew: boolean) => Promise<void>;
   onSaveMenuAndRecipe: (
@@ -79,6 +81,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [purchaseQty, setPurchaseQty] = useState('');
   const [purchaseTotalCost, setPurchaseTotalCost] = useState('');
   const [purchaseNote, setPurchaseNote] = useState('');
+  const [purchaseDate, setPurchaseDate] = useState(() => getBangkokDateString());
   const [purchaseLogExpense, setPurchaseLogExpense] = useState(true);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
 
@@ -131,6 +134,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     setPurchaseQty('');
     setPurchaseTotalCost('');
     setPurchaseNote('');
+    setPurchaseDate(getBangkokDateString());
     setPurchaseLogExpense(true);
     setPurchaseError(null);
     setPurchaseOpen(true);
@@ -160,6 +164,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       totalCost: total,
       supplierNote: purchaseNote.trim(),
       recordExpense: purchaseLogExpense,
+      purchaseDate,
     });
     setPurchaseOpen(false);
   };
@@ -723,17 +728,31 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               </p>
             )}
 
-            <div>
-              <label className="block text-sm font-semibold text-[#2F1D12] mb-1.5">
-                หมายเหตุ / ร้านที่ซื้อ (ไม่บังคับ)
-              </label>
-              <input
-                type="text"
-                value={purchaseNote}
-                onChange={(e) => setPurchaseNote(e.target.value)}
-                placeholder="เช่น ตลาดเช้า, แม็คโคร"
-                className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl border border-[#E8DEC8] bg-[#FAF4E6] text-sm"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-semibold text-[#2F1D12] mb-1.5">
+                  วันที่ซื้อวัตถุดิบ
+                </label>
+                <input
+                  type="date"
+                  max={getBangkokDateString()}
+                  value={purchaseDate}
+                  onChange={(e) => setPurchaseDate(e.target.value)}
+                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl border border-[#E8DEC8] bg-[#FAF4E6] font-num text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-[#2F1D12] mb-1.5">
+                  หมายเหตุ / ร้านที่ซื้อ
+                </label>
+                <input
+                  type="text"
+                  value={purchaseNote}
+                  onChange={(e) => setPurchaseNote(e.target.value)}
+                  placeholder="เช่น ตลาดเช้า, แม็คโคร"
+                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl border border-[#E8DEC8] bg-[#FAF4E6] text-sm"
+                />
+              </div>
             </div>
 
             <label className="flex items-center gap-3 min-h-[44px] cursor-pointer">

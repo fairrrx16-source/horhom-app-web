@@ -1,6 +1,7 @@
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
+import os from 'os';
 import path from 'path';
 import { WebSocket, WebSocketServer } from 'ws';
 import type {
@@ -16,7 +17,7 @@ import type {
   Transaction,
   TransactionType,
   UndoAction,
-} from './src/types';
+} from './src/types.ts';
 import {
   applyClearDeletedRecords,
   applyDeleteIngredient,
@@ -26,10 +27,22 @@ import {
   applyDeleteTransaction,
   applyPurgeDeletedRecord,
   applyRestoreDeletedRecord,
-} from './src/utils/shopMutations';
+} from './src/utils/shopMutations.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+function resolveDataDir(): string {
+  const preferred = path.resolve(process.cwd(), 'data');
+  try {
+    fs.mkdirSync(preferred, { recursive: true });
+    fs.accessSync(preferred, fs.constants.W_OK);
+    return preferred;
+  } catch {
+    const fallback = path.join(os.tmpdir(), 'horhom-data');
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+}
+const DATA_DIR = resolveDataDir();
 const DB_FILE = path.join(DATA_DIR, 'horhom-db.json');
 
 function getBangkokDateString(date: Date = new Date()): string {
@@ -39,6 +52,27 @@ function getBangkokDateString(date: Date = new Date()): string {
     month: '2-digit',
     day: '2-digit',
   }).format(date);
+}
+
+function isValidDateString(value?: string): value is string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+}
+
+function buildIsoForBangkokDate(dateStr?: string, slot?: DeliverySlot): string {
+  const now = new Date();
+  const todayStr = getBangkokDateString(now);
+  const clean = isValidDateString(dateStr) ? dateStr.trim() : todayStr;
+  if (clean === todayStr) {
+    return now.toISOString();
+  }
+  const timePart =
+    slot === '11:00-12:00'
+      ? '11:30:00'
+      : slot === '18:00-19:00'
+      ? '18:30:00'
+      : '12:00:00';
+  const parsed = new Date(`${clean}T${timePart}+07:00`);
+  return Number.isNaN(parsed.getTime()) ? now.toISOString() : parsed.toISOString();
 }
 
 function createStarterData(): ShopData {
@@ -217,7 +251,17 @@ async function startServer() {
   app.use(express.json({ limit: '4mb' }));
 
   const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws/shop' });
+  const wss = new WebSocketServer({ noServer: true });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    const reqPath = (req.url || '').split('?')[0];
+    if (reqPath !== '/ws/shop') {
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+  });
 
   const aliveMap = new WeakMap<WebSocket, boolean>();
 
@@ -306,6 +350,9 @@ async function startServer() {
         customerName?: string;
         customerPhone?: string;
         customerAddress?: string;
+        orderDate?: string;
+        status?: OrderStatus;
+        deductStock?: boolean;
         orderId?: string;
         txId?: string;
         orderNumber?: string;
@@ -322,15 +369,24 @@ async function startServer() {
 
       const now = new Date();
       const todayStr = getBangkokDateString(now);
-      const todayOrderCount = current.orders.filter(
-        (o) => getBangkokDateString(new Date(o.createdAt)) === todayStr
+      const targetDateStr = isValidDateString(body.orderDate)
+        ? body.orderDate.trim()
+        : todayStr;
+      const deliverySlot: DeliverySlot | undefined =
+        body.deliverySlot === '11:00-12:00' || body.deliverySlot === '18:00-19:00'
+          ? body.deliverySlot
+          : undefined;
+      const orderCreatedAt = buildIsoForBangkokDate(targetDateStr, deliverySlot);
+
+      const dateOrderCount = current.orders.filter(
+        (o) => getBangkokDateString(new Date(o.createdAt)) === targetDateStr
       ).length;
 
       const orderNumber =
         typeof body.orderNumber === 'string' && body.orderNumber.trim()
           ? body.orderNumber.trim()
-          : `${todayStr.replace(/-/g, '').slice(4)}-${String(
-              todayOrderCount + 1
+          : `${targetDateStr.replace(/-/g, '').slice(4)}-${String(
+              dateOrderCount + 1
             ).padStart(3, '0')}`;
       const orderId =
         typeof body.orderId === 'string' && body.orderId.trim()
@@ -362,11 +418,6 @@ async function startServer() {
       const totalCost = items.reduce((s, i) => s + i.lineCost, 0);
       const profit = totalAmount - totalCost;
 
-      const deliverySlot: DeliverySlot | undefined =
-        body.deliverySlot === '11:00-12:00' || body.deliverySlot === '18:00-19:00'
-          ? body.deliverySlot
-          : undefined;
-
       const customerName =
         typeof body.customerName === 'string' && body.customerName.trim()
           ? body.customerName.trim()
@@ -379,21 +430,29 @@ async function startServer() {
         typeof body.customerAddress === 'string' && body.customerAddress.trim()
           ? body.customerAddress.trim()
           : undefined;
+      const orderStatus: OrderStatus =
+        body.status === 'เสร็จแล้ว' || body.status === 'กำลังทำ'
+          ? body.status
+          : targetDateStr < todayStr
+          ? 'เสร็จแล้ว'
+          : 'กำลังทำ';
+      const shouldDeductStock = body.deductStock !== false;
 
       const newOrder: Order = {
         id: orderId,
         orderNumber,
-        createdAt: now.toISOString(),
+        createdAt: orderCreatedAt,
         items,
         totalAmount,
         totalCost,
         profit,
-        status: 'กำลังทำ',
+        status: orderStatus,
         deliverySlot,
         customerName,
         customerPhone,
         customerAddress,
         note: typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined,
+        stockDeducted: shouldDeductStock,
       };
 
       const txId =
@@ -406,8 +465,8 @@ async function startServer() {
       ].filter(Boolean);
       const linkedTx: Transaction = {
         id: txId,
-        date: todayStr,
-        createdAt: now.toISOString(),
+        date: targetDateStr,
+        createdAt: orderCreatedAt,
         type: 'รายรับ',
         category: 'รายได้จากการขาย',
         description: `ออเดอร์ #${orderNumber}${
@@ -418,13 +477,15 @@ async function startServer() {
       };
 
       const usedMap = new Map<string, number>();
-      for (const item of items) {
-        for (const r of current.recipes) {
-          if (r.menuId === item.menuId) {
-            usedMap.set(
-              r.ingredientId,
-              (usedMap.get(r.ingredientId) || 0) + r.quantityPerServing * item.qty
-            );
+      if (shouldDeductStock) {
+        for (const item of items) {
+          for (const r of current.recipes) {
+            if (r.menuId === item.menuId) {
+              usedMap.set(
+                r.ingredientId,
+                (usedMap.get(r.ingredientId) || 0) + r.quantityPerServing * item.qty
+              );
+            }
           }
         }
       }
@@ -521,6 +582,7 @@ async function startServer() {
         totalCost?: number;
         supplierNote?: string;
         recordExpense?: boolean;
+        purchaseDate?: string;
         purchaseId?: string;
         txId?: string;
       };
@@ -539,6 +601,10 @@ async function startServer() {
       }
 
       const now = new Date();
+      const targetDateStr = isValidDateString(body.purchaseDate)
+        ? body.purchaseDate.trim()
+        : getBangkokDateString(now);
+      const createdAtIso = buildIsoForBangkokDate(targetDateStr);
       const unitCost = Number((totalCost / qtyAdded).toFixed(4));
       const existingValue = Math.max(0, targetIng.stockQty) * targetIng.costPerUnit;
       const newQty = Number((targetIng.stockQty + qtyAdded).toFixed(3));
@@ -557,7 +623,7 @@ async function startServer() {
           : `pur-${now.getTime()}`;
       const purchase: StockPurchase = {
         id: purchaseId,
-        createdAt: now.toISOString(),
+        createdAt: createdAtIso,
         ingredientId: targetIng.id,
         ingredientName: targetIng.name,
         qtyAdded,
@@ -576,8 +642,8 @@ async function startServer() {
             : `tx-${now.getTime()}`;
         nextTransactions.push({
           id: createdTxId,
-          date: getBangkokDateString(now),
-          createdAt: now.toISOString(),
+          date: targetDateStr,
+          createdAt: createdAtIso,
           type: 'รายจ่าย',
           category: 'ค่าวัตถุดิบ',
           description: `ซื้อ${targetIng.name} ${qtyAdded} ${targetIng.unit}${
@@ -714,14 +780,17 @@ async function startServer() {
       }
 
       const now = new Date();
+      const targetDateStr = isValidDateString(body.date)
+        ? body.date.trim()
+        : getBangkokDateString(now);
       const txId =
         typeof body.txId === 'string' && body.txId.trim()
           ? body.txId.trim()
           : `tx-${now.getTime()}`;
       const tx: Transaction = {
         id: txId,
-        date: body.date || getBangkokDateString(now),
-        createdAt: now.toISOString(),
+        date: targetDateStr,
+        createdAt: buildIsoForBangkokDate(targetDateStr),
         type: body.type,
         category: body.category || 'อื่น ๆ',
         description: body.description?.trim() || body.category || 'รายการร้าน',
@@ -1020,7 +1089,10 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

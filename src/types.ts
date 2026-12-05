@@ -57,6 +57,7 @@ export interface Order {
   customerPhone?: string;
   customerAddress?: string;
   note?: string;
+  stockDeducted?: boolean;
 }
 
 export interface Transaction {
