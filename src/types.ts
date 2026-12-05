@@ -82,6 +82,29 @@ export interface StockPurchase {
   supplierNote?: string;
 }
 
+export type DeletedRecordKind =
+  | 'order'
+  | 'transaction'
+  | 'stockPurchase'
+  | 'ingredient'
+  | 'menu';
+
+export interface DeletedRecord {
+  id: string;
+  kind: DeletedRecordKind;
+  deletedAt: string;
+  title: string;
+  detail: string;
+  order?: Order;
+  linkedTransaction?: Transaction;
+  transaction?: Transaction;
+  stockPurchase?: StockPurchase;
+  ingredient?: Ingredient;
+  menu?: MenuItem;
+  recipes?: RecipeItem[];
+  ingredientAdjustments?: Array<{ ingredientId: string; qtyDelta: number }>;
+}
+
 export interface ShopData {
   updatedAt: string;
   menus: MenuItem[];
@@ -90,6 +113,7 @@ export interface ShopData {
   orders: Order[];
   transactions: Transaction[];
   stockPurchases: StockPurchase[];
+  deletedItems?: DeletedRecord[];
 }
 
 export type UndoAction =

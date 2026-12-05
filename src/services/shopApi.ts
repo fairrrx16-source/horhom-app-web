@@ -14,6 +14,16 @@ import {
 } from '../types';
 import { getBangkokDateString, getMenuCostPerServing } from '../utils/shopCalculations';
 import { createStarterShopData } from '../utils/starterData';
+import {
+  applyClearDeletedRecords,
+  applyDeleteIngredient,
+  applyDeleteMenu,
+  applyDeleteOrder,
+  applyDeleteStockPurchase,
+  applyDeleteTransaction,
+  applyPurgeDeletedRecord,
+  applyRestoreDeletedRecord,
+} from '../utils/shopMutations';
 
 const STORAGE_KEY = 'horhom_shop_data_v1';
 const LOCAL_EDITED_KEY = 'horhom_shop_local_edited_v1';
@@ -58,6 +68,19 @@ function writeLocalShopData(nextData: ShopData, markEdited = true): ShopData {
   return payload;
 }
 
+function isUntouchedSampleData(data: ShopData): boolean {
+  const hasAnySample =
+    data.orders.some((o) => o.id.startsWith('sample-')) ||
+    data.transactions.some((t) => t.id.startsWith('sample-')) ||
+    data.stockPurchases.some((p) => p.id.startsWith('sample-'));
+  if (!hasAnySample) return false;
+  return (
+    data.orders.every((o) => o.id.startsWith('sample-')) &&
+    data.transactions.every((t) => t.id.startsWith('sample-')) &&
+    data.stockPurchases.every((p) => p.id.startsWith('sample-'))
+  );
+}
+
 export function getInitialLocalShopData(): ShopData {
   if (typeof window !== 'undefined') {
     try {
@@ -65,6 +88,10 @@ export function getInitialLocalShopData(): ShopData {
       if (raw) {
         const parsed = JSON.parse(raw) as unknown;
         if (isValidShopData(parsed)) {
+          if (isUntouchedSampleData(parsed) && !hasLocalEdits()) {
+            const cleanStarter = createStarterShopData();
+            return writeLocalShopData(cleanStarter, false);
+          }
           memoryFallback = parsed;
           return parsed;
         }
@@ -91,7 +118,11 @@ function hasLocalEdits(): boolean {
   }
 }
 
-function syncToServerBestEffort(url: string, method: 'POST' | 'PATCH', body: unknown): void {
+function syncToServerBestEffort(
+  url: string,
+  method: 'POST' | 'PATCH' | 'DELETE',
+  body?: unknown
+): void {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return;
   fetch(url, {
     method,
@@ -99,7 +130,7 @@ function syncToServerBestEffort(url: string, method: 'POST' | 'PATCH', body: unk
       'Content-Type': 'application/json',
       'x-horhom-client-id': CLIENT_ID,
     },
-    body: JSON.stringify(body),
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   }).catch(() => {
     // Silent fallback: browser localStorage is primary storage
   });
@@ -125,7 +156,8 @@ export async function fetchShopData(): Promise<ShopData> {
           const serverHasRealActivity =
             json.data.orders.length > 0 ||
             json.data.transactions.length > 0 ||
-            json.data.stockPurchases.length > 0;
+            json.data.stockPurchases.length > 0 ||
+            (json.data.deletedItems?.length || 0) > 0;
           if (serverHasRealActivity && (!hasLocalEdits() || json.data.updatedAt > localData.updatedAt)) {
             return writeLocalShopData(json.data, false);
           }
@@ -396,7 +428,12 @@ export async function createOrderApi(params: {
     label: `ออเดอร์ #${orderNumber} (${totalAmount.toLocaleString('th-TH')} บาท)`,
   };
 
-  syncToServerBestEffort('/api/orders', 'POST', params);
+  syncToServerBestEffort('/api/orders', 'POST', {
+    ...params,
+    orderId,
+    txId,
+    orderNumber,
+  });
   return { shopData: saved, undoAction };
 }
 
@@ -481,7 +518,11 @@ export async function recordStockPurchaseApi(params: {
     transactions: nextTransactions,
   });
 
-  syncToServerBestEffort('/api/stock-purchases', 'POST', params);
+  syncToServerBestEffort('/api/stock-purchases', 'POST', {
+    ...params,
+    purchaseId,
+    txId: params.recordExpense ? `tx-${now.getTime()}` : undefined,
+  });
   return saved;
 }
 
@@ -566,7 +607,10 @@ export async function addTransactionApi(params: {
     label: `${tx.type}: ${tx.description} (${tx.amount.toLocaleString('th-TH')} บาท)`,
   };
 
-  syncToServerBestEffort('/api/transactions', 'POST', params);
+  syncToServerBestEffort('/api/transactions', 'POST', {
+    ...params,
+    txId,
+  });
   return { shopData: saved, undoAction };
 }
 
@@ -614,5 +658,98 @@ export async function undoLastActionApi(undo: UndoAction): Promise<ShopData> {
   });
 
   syncToServerBestEffort('/api/undo', 'POST', undo);
+  return saved;
+}
+
+export async function resetShopDataApi(): Promise<ShopData> {
+  const clean = createStarterShopData();
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(LOCAL_EDITED_KEY);
+    } catch {
+      // ignore
+    }
+  }
+  const saved = writeLocalShopData(clean, false);
+  syncToServerBestEffort('/api/reset', 'POST', {});
+  return saved;
+}
+
+function createClientTrashId(): string {
+  return `del-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export async function deleteOrderApi(orderId: string): Promise<ShopData> {
+  const current = getInitialLocalShopData();
+  const trashId = createClientTrashId();
+  const next = applyDeleteOrder(current, orderId, trashId);
+  if (!next) return current;
+  const saved = writeLocalShopData(next);
+  syncToServerBestEffort(`/api/orders/${orderId}?trashId=${encodeURIComponent(trashId)}`, 'DELETE');
+  return saved;
+}
+
+export async function deleteTransactionApi(txId: string): Promise<ShopData> {
+  const current = getInitialLocalShopData();
+  const trashId = createClientTrashId();
+  const next = applyDeleteTransaction(current, txId, trashId);
+  if (!next) return current;
+  const saved = writeLocalShopData(next);
+  syncToServerBestEffort(`/api/transactions/${txId}?trashId=${encodeURIComponent(trashId)}`, 'DELETE');
+  return saved;
+}
+
+export async function deleteStockPurchaseApi(purchaseId: string): Promise<ShopData> {
+  const current = getInitialLocalShopData();
+  const trashId = createClientTrashId();
+  const next = applyDeleteStockPurchase(current, purchaseId, trashId);
+  if (!next) return current;
+  const saved = writeLocalShopData(next);
+  syncToServerBestEffort(`/api/stock-purchases/${purchaseId}?trashId=${encodeURIComponent(trashId)}`, 'DELETE');
+  return saved;
+}
+
+export async function deleteIngredientApi(ingredientId: string): Promise<ShopData> {
+  const current = getInitialLocalShopData();
+  const trashId = createClientTrashId();
+  const next = applyDeleteIngredient(current, ingredientId, trashId);
+  if (!next) return current;
+  const saved = writeLocalShopData(next);
+  syncToServerBestEffort(`/api/ingredients/${ingredientId}?trashId=${encodeURIComponent(trashId)}`, 'DELETE');
+  return saved;
+}
+
+export async function deleteMenuApi(menuId: string): Promise<ShopData> {
+  const current = getInitialLocalShopData();
+  const trashId = createClientTrashId();
+  const next = applyDeleteMenu(current, menuId, trashId);
+  if (!next) return current;
+  const saved = writeLocalShopData(next);
+  syncToServerBestEffort(`/api/menus/${menuId}?trashId=${encodeURIComponent(trashId)}`, 'DELETE');
+  return saved;
+}
+
+export async function restoreDeletedRecordApi(trashId: string): Promise<ShopData> {
+  const current = getInitialLocalShopData();
+  const next = applyRestoreDeletedRecord(current, trashId);
+  if (!next) return current;
+  const saved = writeLocalShopData(next);
+  syncToServerBestEffort(`/api/deleted/${trashId}/restore`, 'POST', {});
+  return saved;
+}
+
+export async function purgeDeletedRecordApi(trashId: string): Promise<ShopData> {
+  const current = getInitialLocalShopData();
+  const next = applyPurgeDeletedRecord(current, trashId);
+  const saved = writeLocalShopData(next);
+  syncToServerBestEffort(`/api/deleted/${trashId}`, 'DELETE');
+  return saved;
+}
+
+export async function clearDeletedRecordsApi(): Promise<ShopData> {
+  const current = getInitialLocalShopData();
+  const next = applyClearDeletedRecords(current);
+  const saved = writeLocalShopData(next);
+  syncToServerBestEffort('/api/deleted', 'DELETE');
   return saved;
 }

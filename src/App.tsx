@@ -3,15 +3,18 @@ import {
   AlertCircle,
   BarChart3,
   CheckCircle2,
+  History,
   Home,
   Package,
   RefreshCw,
+  RotateCcw,
   Share2,
   ShoppingBag,
   Wallet,
 } from 'lucide-react';
 import {
   ConfirmDialogState,
+  DeletedRecord,
   DeliverySlot,
   Ingredient,
   MainTab,
@@ -19,15 +22,26 @@ import {
   Order,
   RecipeItem,
   ShopData,
+  StockPurchase,
+  Transaction,
   TransactionType,
   UndoAction,
 } from './types';
 import {
   addTransactionApi,
+  clearDeletedRecordsApi,
   createOrderApi,
+  deleteIngredientApi,
+  deleteMenuApi,
+  deleteOrderApi,
+  deleteStockPurchaseApi,
+  deleteTransactionApi,
   fetchShopData,
   getInitialLocalShopData,
+  purgeDeletedRecordApi,
   recordStockPurchaseApi,
+  resetShopDataApi,
+  restoreDeletedRecordApi,
   saveIngredientApi,
   saveMenuAndRecipeApi,
   subscribeShopRealtime,
@@ -41,6 +55,7 @@ import {
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { HorhomLogo } from './components/HorhomLogo';
 import { ShareShopModal } from './components/ShareShopModal';
+import { TrashRestoreModal } from './components/TrashRestoreModal';
 import { OverviewPage } from './components/OverviewPage';
 import { OrdersPage } from './components/OrdersPage';
 import { InventoryPage } from './components/InventoryPage';
@@ -72,6 +87,7 @@ export default function App() {
   const [lastUndo, setLastUndo] = useState<UndoAction | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
 
   const [toast, setToast] = useState<{
     type: 'success' | 'error';
@@ -350,6 +366,201 @@ export default function App() {
     }
   };
 
+  const handleRequestResetData = () => {
+    setConfirmDialog({
+      title: 'ยืนยันรีเซ็ตข้อมูลทั้งหมดเป็นศูนย์?',
+      message:
+        'ระบบจะล้างออเดอร์ ประวัติการขาย ประวัติซื้อวัตถุดิบ และรายรับ-รายจ่ายทั้งหมด แล้วตั้งค่าวัตถุดิบกับเมนูเริ่มต้นใหม่',
+      confirmLabel: 'ยืนยันรีเซ็ตเป็นศูนย์',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          setIsSaving(true);
+          const fresh = await resetShopDataApi();
+          setShopData(fresh);
+          setLastUndo(null);
+          markSyncedNow();
+          showToast('success', 'รีเซ็ตข้อมูลร้านเริ่มใหม่จากศูนย์เรียบร้อยแล้ว');
+        } finally {
+          setIsSaving(false);
+        }
+      },
+    });
+  };
+
+  const handleRequestDeleteOrder = (order: Order) => {
+    setConfirmDialog({
+      title: `ยืนยันลบออเดอร์ #${order.orderNumber}?`,
+      message:
+        'ระบบจะลบออเดอร์และรายรับที่เชื่อมโยง พร้อมคืนสต็อกวัตถุดิบ โดยรายการจะถูกเก็บไว้ใน “กู้คืนที่ลบ” เผื่อต้องการกู้คืนภายหลัง',
+      details: order.items.map((i) => `${i.menuName} × ${i.qty}`),
+      confirmLabel: 'ลบออเดอร์',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          setIsSaving(true);
+          const next = await deleteOrderApi(order.id);
+          setShopData(next);
+          if (lastUndo?.kind === 'order' && lastUndo.orderId === order.id) {
+            setLastUndo(null);
+          }
+          markSyncedNow();
+          showToast(
+            'success',
+            `ลบออเดอร์ #${order.orderNumber} แล้ว (กู้คืนได้ที่ “กู้คืนที่ลบ”)`
+          );
+        } finally {
+          setIsSaving(false);
+        }
+      },
+    });
+  };
+
+  const handleRequestDeleteTransaction = (tx: Transaction) => {
+    setConfirmDialog({
+      title: `ยืนยันลบรายการ “${tx.description}”?`,
+      message:
+        'รายการนี้จะถูกลบออกจากรายรับ-รายจ่าย และเก็บไว้ใน “กู้คืนที่ลบ” เผื่อต้องการกู้คืนภายหลัง',
+      details: [`${tx.type} · ${tx.amount.toLocaleString('th-TH')} บาท`],
+      confirmLabel: 'ลบรายการ',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          setIsSaving(true);
+          const next = await deleteTransactionApi(tx.id);
+          setShopData(next);
+          if (lastUndo?.kind === 'transaction' && lastUndo.transactionId === tx.id) {
+            setLastUndo(null);
+          }
+          markSyncedNow();
+          showToast('success', 'ลบรายการแล้ว (กู้คืนได้ที่ “กู้คืนที่ลบ”)');
+        } finally {
+          setIsSaving(false);
+        }
+      },
+    });
+  };
+
+  const handleRequestDeleteStockPurchase = (purchase: StockPurchase) => {
+    setConfirmDialog({
+      title: `ยืนยันลบรายการซื้อ “${purchase.ingredientName}”?`,
+      message:
+        'ระบบจะหักจำนวนที่ซื้อออกจากสต็อก ลบรายจ่ายที่เชื่อมโยง และเก็บไว้ใน “กู้คืนที่ลบ” เผื่อกู้คืนภายหลัง',
+      details: [
+        `+${purchase.qtyAdded} ${purchase.unit} · ${purchase.totalCost.toLocaleString('th-TH')} บาท`,
+      ],
+      confirmLabel: 'ลบรายการซื้อ',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          setIsSaving(true);
+          const next = await deleteStockPurchaseApi(purchase.id);
+          setShopData(next);
+          markSyncedNow();
+          showToast('success', 'ลบรายการซื้อวัตถุดิบแล้ว (กู้คืนได้ที่ “กู้คืนที่ลบ”)');
+        } finally {
+          setIsSaving(false);
+        }
+      },
+    });
+  };
+
+  const handleRequestDeleteIngredient = (ing: Ingredient) => {
+    setConfirmDialog({
+      title: `ยืนยันลบวัตถุดิบ “${ing.name}”?`,
+      message:
+        'วัตถุดิบนี้จะถูกซ่อนออกจากคลังและสูตรอาหาร โดยสามารถกดกู้คืนกลับมาได้ตลอดใน “กู้คืนที่ลบ”',
+      confirmLabel: 'ลบวัตถุดิบ',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          setIsSaving(true);
+          const next = await deleteIngredientApi(ing.id);
+          setShopData(next);
+          markSyncedNow();
+          showToast('success', `ลบวัตถุดิบ “${ing.name}” แล้ว`);
+        } finally {
+          setIsSaving(false);
+        }
+      },
+    });
+  };
+
+  const handleRequestDeleteMenu = (menu: MenuItem) => {
+    setConfirmDialog({
+      title: `ยืนยันลบเมนู “${menu.name}”?`,
+      message:
+        'เมนูและสูตรของจานนี้จะถูกลบออกจากหน้าขาย โดยสามารถกดกู้คืนกลับมาได้ใน “กู้คืนที่ลบ”',
+      confirmLabel: 'ลบเมนู',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          setIsSaving(true);
+          const next = await deleteMenuApi(menu.id);
+          setShopData(next);
+          markSyncedNow();
+          showToast('success', `ลบเมนู “${menu.name}” แล้ว`);
+        } finally {
+          setIsSaving(false);
+        }
+      },
+    });
+  };
+
+  const handleRestoreDeletedRecord = async (record: DeletedRecord) => {
+    try {
+      setIsSaving(true);
+      const next = await restoreDeletedRecordApi(record.id);
+      setShopData(next);
+      markSyncedNow();
+      showToast('success', `กู้คืน ${record.title} เรียบร้อยแล้ว`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handlePurgeDeletedRecord = (record: DeletedRecord) => {
+    setConfirmDialog({
+      title: 'ลบประวัตินี้ถาวร?',
+      message: 'หากลบถาวรแล้วจะไม่สามารถกู้คืนรายการนี้ได้อีก',
+      details: [record.title],
+      confirmLabel: 'ลบถาวร',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          setIsSaving(true);
+          const next = await purgeDeletedRecordApi(record.id);
+          setShopData(next);
+          markSyncedNow();
+          showToast('success', 'ลบประวัติถาวรแล้ว');
+        } finally {
+          setIsSaving(false);
+        }
+      },
+    });
+  };
+
+  const handleClearAllTrash = () => {
+    setConfirmDialog({
+      title: 'ล้างประวัติที่ลบทั้งหมดถาวร?',
+      message: 'รายการทั้งหมดในถังขยะจะถูกลบถาวรและไม่สามารถกู้คืนได้อีก',
+      confirmLabel: 'ล้างทั้งหมดถาวร',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          setIsSaving(true);
+          const next = await clearDeletedRecordsApi();
+          setShopData(next);
+          markSyncedNow();
+          showToast('success', 'ล้างประวัติที่ลบทั้งหมดแล้ว');
+        } finally {
+          setIsSaving(false);
+        }
+      },
+    });
+  };
+
+  const deletedCount = (shopData.deletedItems || []).length;
   const lowStockCount = getLowStockIngredients(shopData.ingredients).length;
 
   return (
@@ -425,6 +636,30 @@ export default function App() {
             {lastSyncedAt && (
               <span className="text-[#6D5748] tabular-nums">{lastSyncedAt}</span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTrashOpen(true)}
+            className="w-full min-h-[40px] px-3 rounded-2xl border border-[#E8DEC8] bg-white hover:bg-[#FAF4E6] text-xs font-semibold text-[#2F1D12] flex items-center justify-between gap-2 transition-colors"
+          >
+            <span className="flex items-center gap-1.5">
+              <History className="w-3.5 h-3.5 text-[#2F7A4D]" />
+              <span>กู้คืนรายการที่ลบ</span>
+            </span>
+            <span className="font-num font-bold text-[#6D5748] tabular-nums">
+              {deletedCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRequestResetData}
+            disabled={isSaving}
+            className="w-full min-h-[40px] px-3 rounded-2xl border border-red-200 bg-red-50/80 hover:bg-red-100 text-xs font-semibold text-red-700 flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>รีเซ็ตข้อมูลเป็นศูนย์</span>
           </button>
         </div>
       </aside>
@@ -503,6 +738,9 @@ export default function App() {
                 setActiveTab('summary');
               }}
               onCompleteOrder={handleRequestCompleteOrder}
+              onDeleteOrder={handleRequestDeleteOrder}
+              onOpenTrash={() => setTrashOpen(true)}
+              onResetData={handleRequestResetData}
             />
           )}
 
@@ -513,7 +751,9 @@ export default function App() {
               lastUndo={lastUndo}
               onSubmitOrder={handleSubmitOrder}
               onCompleteOrder={handleRequestCompleteOrder}
+              onDeleteOrder={handleRequestDeleteOrder}
               onRequestUndo={handleRequestUndo}
+              onOpenTrash={() => setTrashOpen(true)}
               onSaveMenuAndRecipe={handleSaveMenuAndRecipe}
             />
           )}
@@ -525,6 +765,10 @@ export default function App() {
               onRecordStockPurchase={handleRecordStockPurchase}
               onSaveIngredient={handleSaveIngredient}
               onSaveMenuAndRecipe={handleSaveMenuAndRecipe}
+              onDeleteIngredient={handleRequestDeleteIngredient}
+              onDeleteMenu={handleRequestDeleteMenu}
+              onDeleteStockPurchase={handleRequestDeleteStockPurchase}
+              onOpenTrash={() => setTrashOpen(true)}
             />
           )}
 
@@ -534,7 +778,9 @@ export default function App() {
               isSaving={isSaving}
               lastUndo={lastUndo}
               onAddTransaction={handleAddTransaction}
+              onDeleteTransaction={handleRequestDeleteTransaction}
               onRequestUndo={handleRequestUndo}
+              onOpenTrash={() => setTrashOpen(true)}
             />
           )}
 
@@ -543,6 +789,10 @@ export default function App() {
               data={shopData}
               period={summaryPeriod}
               onChangePeriod={setSummaryPeriod}
+              onDeleteOrder={handleRequestDeleteOrder}
+              onDeleteStockPurchase={handleRequestDeleteStockPurchase}
+              onDeleteTransaction={handleRequestDeleteTransaction}
+              onOpenTrash={() => setTrashOpen(true)}
             />
           )}
         </div>
@@ -586,6 +836,17 @@ export default function App() {
 
       {/* Share Link Dialog */}
       <ShareShopModal open={shareOpen} onClose={() => setShareOpen(false)} />
+
+      {/* Trash & Restore Deleted History Dialog */}
+      <TrashRestoreModal
+        open={trashOpen}
+        onClose={() => setTrashOpen(false)}
+        deletedItems={shopData.deletedItems || []}
+        isSaving={isSaving}
+        onRestore={handleRestoreDeletedRecord}
+        onPurgeOne={handlePurgeDeletedRecord}
+        onClearAll={handleClearAllTrash}
+      />
     </div>
   );
 }

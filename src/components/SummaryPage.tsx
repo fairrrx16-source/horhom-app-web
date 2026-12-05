@@ -9,11 +9,12 @@ import {
   Receipt,
   Search,
   Sparkles,
+  Trash2,
   TrendingDown,
   TrendingUp,
   User,
 } from 'lucide-react';
-import { ShopData } from '../types';
+import { Order, ShopData, StockPurchase, Transaction } from '../types';
 import {
   formatBaht,
   formatQty,
@@ -28,6 +29,10 @@ interface SummaryPageProps {
   data: ShopData;
   period: SummaryPeriod;
   onChangePeriod: (p: SummaryPeriod) => void;
+  onDeleteOrder: (order: Order) => void;
+  onDeleteStockPurchase: (purchase: StockPurchase) => void;
+  onDeleteTransaction: (tx: Transaction) => void;
+  onOpenTrash: () => void;
 }
 
 type HistoryTab = 'sales' | 'purchases' | 'ledger';
@@ -36,6 +41,10 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({
   data,
   period,
   onChangePeriod,
+  onDeleteOrder,
+  onDeleteStockPurchase,
+  onDeleteTransaction,
+  onOpenTrash,
 }) => {
   const [historyTab, setHistoryTab] = useState<HistoryTab>('sales');
   const [searchQuery, setSearchQuery] = useState('');
@@ -136,6 +145,15 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({
           >
             <Sparkles className="w-4 h-4" />
             <span>เช็กยอดขาย-กำไรวันนี้</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenTrash}
+            className="min-h-[48px] px-4 py-2.5 rounded-2xl border border-[#E8DEC8] bg-white hover:bg-[#FAF4E6] text-[#2F1D12] font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
+          >
+            <History className="w-4 h-4 text-[#2F7A4D]" />
+            <span>กู้คืนที่ลบ ({(data.deletedItems || []).length})</span>
           </button>
 
           <div className="flex items-center gap-1 p-1 bg-white border border-[#E8DEC8] rounded-2xl">
@@ -385,13 +403,24 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({
                       </div>
                     )}
                   </div>
-                  <div className="sm:text-right">
-                    <p className="font-num font-bold text-base text-[#2F1D12] tabular-nums">
-                      {formatBaht(o.totalAmount)}
-                    </p>
-                    <p className="text-xs text-[#2F7A4D] tabular-nums">
-                      กำไรเมนู {formatBaht(o.profit)}
-                    </p>
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                    <div className="sm:text-right">
+                      <p className="font-num font-bold text-base text-[#2F1D12] tabular-nums">
+                        {formatBaht(o.totalAmount)}
+                      </p>
+                      <p className="text-xs text-[#2F7A4D] tabular-nums">
+                        กำไรเมนู {formatBaht(o.profit)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteOrder(o)}
+                      className="min-h-[42px] min-w-[42px] px-2.5 py-2 rounded-2xl border border-red-200 text-red-700 hover:bg-red-50 flex items-center justify-center transition-colors"
+                      aria-label={`ลบออเดอร์ #${o.orderNumber}`}
+                      title="ลบออเดอร์นี้"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
               ))
@@ -420,9 +449,20 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({
                       {p.supplierNote ? ` · ${p.supplierNote}` : ''}
                     </p>
                   </div>
-                  <p className="font-num font-bold text-[#2F1D12] tabular-nums">
-                    {formatBaht(p.totalCost)}
-                  </p>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <p className="font-num font-bold text-[#2F1D12] tabular-nums">
+                      {formatBaht(p.totalCost)}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteStockPurchase(p)}
+                      className="min-h-[42px] min-w-[42px] px-2.5 py-2 rounded-2xl border border-red-200 text-red-700 hover:bg-red-50 flex items-center justify-center transition-colors"
+                      aria-label={`ลบรายการซื้อ ${p.ingredientName}`}
+                      title="ลบรายการนี้"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -457,14 +497,25 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({
                     </p>
                     <p className="mt-0.5 font-medium text-[#2F1D12]">{tx.description}</p>
                   </div>
-                  <p
-                    className={`font-num font-bold tabular-nums ${
-                      tx.type === 'รายรับ' ? 'text-[#2F7A4D]' : 'text-[#C94B38]'
-                    }`}
-                  >
-                    {tx.type === 'รายรับ' ? '+' : '-'}
-                    {formatBaht(tx.amount)}
-                  </p>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <p
+                      className={`font-num font-bold tabular-nums ${
+                        tx.type === 'รายรับ' ? 'text-[#2F7A4D]' : 'text-[#C94B38]'
+                      }`}
+                    >
+                      {tx.type === 'รายรับ' ? '+' : '-'}
+                      {formatBaht(tx.amount)}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTransaction(tx)}
+                      className="min-h-[42px] min-w-[42px] px-2.5 py-2 rounded-2xl border border-red-200 text-red-700 hover:bg-red-50 flex items-center justify-center transition-colors"
+                      aria-label={`ลบรายการ ${tx.description}`}
+                      title="ลบรายการนี้"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))
             )}

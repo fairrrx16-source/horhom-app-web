@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-05T18:52:22.990Z",
+  "updatedAt": "2026-12-05T20:37:52.527Z",
   "menus": [
     {
       "id": "menu-moo-sam-chan",
@@ -109,5 +109,6 @@
   ],
   "orders": [],
   "transactions": [],
-  "stockPurchases": []
+  "stockPurchases": [],
+  "deletedItems": []
 }

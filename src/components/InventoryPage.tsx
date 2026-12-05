@@ -10,9 +10,10 @@ import {
   Plus,
   Search,
   ShoppingBag,
+  Trash2,
   X,
 } from 'lucide-react';
-import { Ingredient, MenuItem, RecipeItem, ShopData } from '../types';
+import { Ingredient, MenuItem, RecipeItem, ShopData, StockPurchase } from '../types';
 import {
   formatBaht,
   formatQty,
@@ -40,6 +41,10 @@ interface InventoryPageProps {
     recipeLines: RecipeItem[],
     isNew: boolean
   ) => Promise<void>;
+  onDeleteIngredient: (ingredient: Ingredient) => void;
+  onDeleteMenu: (menu: MenuItem) => void;
+  onDeleteStockPurchase: (purchase: StockPurchase) => void;
+  onOpenTrash: () => void;
 }
 
 type InventorySubTab = 'stock' | 'recipes' | 'history';
@@ -60,6 +65,10 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   onRecordStockPurchase,
   onSaveIngredient,
   onSaveMenuAndRecipe,
+  onDeleteIngredient,
+  onDeleteMenu,
+  onDeleteStockPurchase,
+  onOpenTrash,
 }) => {
   const [subTab, setSubTab] = useState<InventorySubTab>('stock');
   const [searchQuery, setSearchQuery] = useState('');
@@ -259,6 +268,14 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
             <Plus className="w-4 h-4" />
             <span>{subTab === 'recipes' ? 'เพิ่มเมนูใหม่' : 'เพิ่มวัตถุดิบใหม่'}</span>
           </button>
+          <button
+            type="button"
+            onClick={onOpenTrash}
+            className="min-h-[48px] px-4 py-2.5 rounded-2xl border border-[#E8DEC8] bg-white hover:bg-[#FAF4E6] text-[#2F1D12] font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
+          >
+            <History className="w-4 h-4 text-[#2F7A4D]" />
+            <span>กู้คืนที่ลบ ({(data.deletedItems || []).length})</span>
+          </button>
         </div>
       </div>
 
@@ -412,11 +429,11 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                     </div>
                   </div>
 
-                  <div className="mt-4 pt-3 border-t border-[#E8DEC8] grid grid-cols-2 gap-2.5">
+                  <div className="mt-4 pt-3 border-t border-[#E8DEC8] flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => openPurchaseModal(ing.id)}
-                      className="min-h-[44px] px-3 py-2 rounded-2xl bg-[#EDF6EE] hover:bg-[#E1F1E3] text-[#25623D] text-sm font-semibold flex items-center justify-center gap-1.5"
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-2xl bg-[#EDF6EE] hover:bg-[#E1F1E3] text-[#25623D] text-sm font-semibold flex items-center justify-center gap-1.5"
                     >
                       <Plus className="w-4 h-4" />
                       <span>ซื้อเติม</span>
@@ -424,10 +441,20 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                     <button
                       type="button"
                       onClick={() => openIngredientModal(ing)}
-                      className="min-h-[44px] px-3 py-2 rounded-2xl border border-[#E8DEC8] bg-white hover:bg-[#FAF4E6] text-[#2F1D12] text-sm font-semibold flex items-center justify-center gap-1.5"
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-2xl border border-[#E8DEC8] bg-white hover:bg-[#FAF4E6] text-[#2F1D12] text-sm font-semibold flex items-center justify-center gap-1.5"
                     >
                       <Edit3 className="w-4 h-4" />
                       <span>แก้ไข</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteIngredient(ing)}
+                      disabled={isSaving}
+                      className="min-h-[44px] min-w-[44px] px-3 py-2 rounded-2xl border border-red-200 text-red-700 hover:bg-red-50 flex items-center justify-center transition-colors shrink-0"
+                      aria-label={`ลบวัตถุดิบ ${ing.name}`}
+                      title="ลบวัตถุดิบนี้"
+                    >
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
@@ -475,14 +502,26 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                           </p>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openRecipeModal(menu)}
-                        className="min-h-[44px] px-3.5 py-2 rounded-2xl border border-[#E8DEC8] hover:bg-[#FAF4E6] text-sm font-semibold text-[#2F1D12] flex items-center gap-1.5 shrink-0"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                        <span>แก้ไขสูตร/ราคา</span>
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openRecipeModal(menu)}
+                          className="min-h-[44px] px-3.5 py-2 rounded-2xl border border-[#E8DEC8] hover:bg-[#FAF4E6] text-sm font-semibold text-[#2F1D12] flex items-center gap-1.5"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                          <span>แก้ไขสูตร/ราคา</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteMenu(menu)}
+                          disabled={isSaving}
+                          className="min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-2xl border border-red-200 text-red-700 hover:bg-red-50 flex items-center justify-center transition-colors"
+                          aria-label={`ลบเมนู ${menu.name}`}
+                          title="ลบเมนูนี้"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
 
                     <div className={`mt-4 grid grid-cols-3 gap-3 rounded-2xl border p-3.5 ${theme.cardBg} ${theme.cardBorder}`}>
@@ -583,13 +622,25 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                       {p.supplierNote ? ` · ${p.supplierNote}` : ''}
                     </p>
                   </div>
-                  <div className="sm:text-right">
-                    <p className="font-num font-bold text-base text-[#2F1D12] tabular-nums">
-                      {formatBaht(p.totalCost)}
-                    </p>
-                    <p className="text-xs text-[#6D5748] tabular-nums">
-                      เฉลี่ย {formatBaht(p.unitCost)} / {p.unit}
-                    </p>
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                    <div className="sm:text-right">
+                      <p className="font-num font-bold text-base text-[#2F1D12] tabular-nums">
+                        {formatBaht(p.totalCost)}
+                      </p>
+                      <p className="text-xs text-[#6D5748] tabular-nums">
+                        เฉลี่ย {formatBaht(p.unitCost)} / {p.unit}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteStockPurchase(p)}
+                      disabled={isSaving}
+                      className="min-h-[42px] min-w-[42px] px-2.5 py-2 rounded-2xl border border-red-200 text-red-700 hover:bg-red-50 flex items-center justify-center transition-colors"
+                      aria-label={`ลบรายการซื้อ ${p.ingredientName}`}
+                      title="ลบรายการนี้"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
               ))}

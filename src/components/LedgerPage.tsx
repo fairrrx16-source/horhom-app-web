@@ -2,12 +2,14 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDownCircle,
   ArrowUpCircle,
+  History,
   Loader2,
   Plus,
   RotateCcw,
   Search,
+  Trash2,
 } from 'lucide-react';
-import { ShopData, TransactionType, UndoAction } from '../types';
+import { ShopData, Transaction, TransactionType, UndoAction } from '../types';
 import {
   formatBaht,
   formatThaiDateTime,
@@ -26,7 +28,9 @@ interface LedgerPageProps {
     amount: number;
     date: string;
   }) => Promise<void>;
+  onDeleteTransaction: (tx: Transaction) => void;
   onRequestUndo: (undo: UndoAction) => void;
+  onOpenTrash: () => void;
 }
 
 const INCOME_CATEGORIES = ['รายได้จากการขาย', 'รายรับอื่น ๆ'];
@@ -44,7 +48,9 @@ export const LedgerPage: React.FC<LedgerPageProps> = ({
   isSaving,
   lastUndo,
   onAddTransaction,
+  onDeleteTransaction,
   onRequestUndo,
+  onOpenTrash,
 }) => {
   const [txType, setTxType] = useState<TransactionType>('รายจ่าย');
   const [category, setCategory] = useState('ค่าวัตถุดิบ');
@@ -114,17 +120,28 @@ export const LedgerPage: React.FC<LedgerPageProps> = ({
           </p>
         </div>
 
-        {lastUndo && (
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            onClick={() => onRequestUndo(lastUndo)}
-            disabled={isSaving}
-            className="min-h-[48px] px-4 py-2 rounded-2xl border border-[#F3C88B] bg-[#FFF4E6] hover:bg-[#FFE8CC] text-[#8F470A] text-sm font-semibold flex items-center gap-2 self-start sm:self-auto whitespace-nowrap"
+            onClick={onOpenTrash}
+            className="min-h-[48px] px-4 py-2 rounded-2xl border border-[#E8DEC8] bg-white hover:bg-[#FAF4E6] text-[#2F1D12] text-sm font-semibold flex items-center gap-2 whitespace-nowrap"
           >
-            <RotateCcw className="w-4 h-4" />
-            <span>ย้อนรายการล่าสุด</span>
+            <History className="w-4 h-4 text-[#2F7A4D]" />
+            <span>กู้คืนที่ลบ ({(data.deletedItems || []).length})</span>
           </button>
-        )}
+
+          {lastUndo && (
+            <button
+              type="button"
+              onClick={() => onRequestUndo(lastUndo)}
+              disabled={isSaving}
+              className="min-h-[48px] px-4 py-2 rounded-2xl border border-[#F3C88B] bg-[#FFF4E6] hover:bg-[#FFE8CC] text-[#8F470A] text-sm font-semibold flex items-center gap-2 whitespace-nowrap"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>ย้อนรายการล่าสุด</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -318,14 +335,26 @@ export const LedgerPage: React.FC<LedgerPageProps> = ({
                     </p>
                   </div>
 
-                  <p
-                    className={`font-num text-lg font-bold tabular-nums shrink-0 ${
-                      tx.type === 'รายรับ' ? 'text-[#2F7A4D]' : 'text-[#C94B38]'
-                    }`}
-                  >
-                    {tx.type === 'รายรับ' ? '+' : '-'}
-                    {formatBaht(tx.amount)}
-                  </p>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <p
+                      className={`font-num text-lg font-bold tabular-nums ${
+                        tx.type === 'รายรับ' ? 'text-[#2F7A4D]' : 'text-[#C94B38]'
+                      }`}
+                    >
+                      {tx.type === 'รายรับ' ? '+' : '-'}
+                      {formatBaht(tx.amount)}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTransaction(tx)}
+                      disabled={isSaving}
+                      className="min-h-[42px] min-w-[42px] px-2.5 py-2 rounded-2xl border border-red-200 text-red-700 hover:bg-red-50 flex items-center justify-center transition-colors"
+                      aria-label={`ลบรายการ ${tx.description}`}
+                      title="ลบรายการนี้"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

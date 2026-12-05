@@ -5,10 +5,13 @@ import {
   BarChart3,
   CheckCircle2,
   Clock,
+  History,
   MapPin,
   Phone,
   Plus,
+  RotateCcw,
   ShoppingBag,
+  Trash2,
   User,
 } from 'lucide-react';
 import { DeliverySlot, MainTab, Order, ShopData } from '../types';
@@ -28,6 +31,9 @@ interface OverviewPageProps {
   onNavigate: (tab: MainTab) => void;
   onQuickTodaySummary: () => void;
   onCompleteOrder: (order: Order) => void;
+  onDeleteOrder: (order: Order) => void;
+  onOpenTrash: () => void;
+  onResetData: () => void;
 }
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
@@ -35,6 +41,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onNavigate,
   onQuickTodaySummary,
   onCompleteOrder,
+  onDeleteOrder,
+  onOpenTrash,
+  onResetData,
 }) => {
   const [slotFilter, setSlotFilter] = useState<'all' | DeliverySlot>('all');
   const metrics = getTodayMetrics(data);
@@ -310,8 +319,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
-                  <div className="text-left sm:text-right">
+                <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                  <div className="text-left sm:text-right mr-1">
                     <p className="font-num text-lg font-bold text-[#2F1D12] tabular-nums">
                       {formatBaht(order.totalAmount)}
                     </p>
@@ -322,16 +331,55 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   <button
                     type="button"
                     onClick={() => onCompleteOrder(order)}
-                    className="min-h-[48px] px-5 py-2.5 rounded-2xl bg-[#2F7A4D] hover:bg-[#25623D] text-white font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
+                    className="min-h-[48px] px-4 sm:px-5 py-2.5 rounded-2xl bg-[#2F7A4D] hover:bg-[#25623D] text-white font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     <span>ทำเสร็จแล้ว</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteOrder(order)}
+                    className="min-h-[48px] min-w-[48px] px-3 py-2.5 rounded-2xl border border-red-200 text-red-700 hover:bg-red-50 flex items-center justify-center transition-colors"
+                    aria-label={`ลบออเดอร์ #${order.orderNumber}`}
+                    title="ลบออเดอร์นี้"
+                  >
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             ))}
           </div>
         )}
+      </section>
+
+      {/* Trash & Reset Shop Data Section */}
+      <section className="rounded-3xl bg-[#FFFDF9] border border-[#E8DEC8] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-base font-bold text-[#2F1D12]">
+            จัดการประวัติที่ลบ และเริ่มนับยอดร้านใหม่
+          </h2>
+          <p className="mt-0.5 text-xs sm:text-sm text-[#6D5748]">
+            กู้คืนรายการที่เผลอลบ หรือล้างยอดออเดอร์และบัญชีทั้งหมดให้เริ่มจากศูนย์
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenTrash}
+            className="min-h-[46px] px-4 py-2 rounded-2xl border border-[#E8DEC8] bg-[#FAF4E6] hover:bg-[#F3EAD6] text-[#2F1D12] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+          >
+            <History className="w-4 h-4 text-[#2F7A4D]" />
+            <span>กู้คืนที่ลบ ({(data.deletedItems || []).length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={onResetData}
+            className="min-h-[46px] px-4 py-2 rounded-2xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>รีเซ็ตข้อมูลทั้งหมด</span>
+          </button>
+        </div>
       </section>
     </div>
   );

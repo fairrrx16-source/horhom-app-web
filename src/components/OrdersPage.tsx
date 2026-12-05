@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Clock,
   Flame,
+  History,
   Loader2,
   MapPin,
   Minus,
@@ -44,7 +45,9 @@ interface OrdersPageProps {
     customerAddress: string;
   }) => Promise<void>;
   onCompleteOrder: (order: Order) => void;
+  onDeleteOrder: (order: Order) => void;
   onRequestUndo: (undo: UndoAction) => void;
+  onOpenTrash: () => void;
   onSaveMenuAndRecipe: (
     menu: MenuItem,
     recipeLines: RecipeItem[],
@@ -58,7 +61,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   lastUndo,
   onSubmitOrder,
   onCompleteOrder,
+  onDeleteOrder,
   onRequestUndo,
+  onOpenTrash,
   onSaveMenuAndRecipe,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -282,6 +287,15 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           >
             <Plus className="w-4 h-4" />
             <span>เพิ่มเมนูใหม่</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenTrash}
+            className="min-h-[48px] px-4 py-2 rounded-2xl border border-[#E8DEC8] bg-white hover:bg-[#FAF4E6] text-[#2F1D12] font-semibold text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
+          >
+            <History className="w-4 h-4 text-[#2F7A4D]" />
+            <span>กู้คืนที่ลบ ({(data.deletedItems || []).length})</span>
           </button>
 
           {lastUndo?.kind === 'order' && (
@@ -671,8 +685,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
-                  <div className="text-left sm:text-right">
+                <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                  <div className="text-left sm:text-right mr-1">
                     <p className="font-num text-lg font-bold text-[#2F1D12] tabular-nums">
                       {formatBaht(order.totalAmount)}
                     </p>
@@ -691,6 +705,17 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       ทำเสร็จแล้ว
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => onDeleteOrder(order)}
+                    disabled={isSaving}
+                    className="min-h-[44px] min-w-[44px] px-3 py-2 rounded-2xl border border-red-200 text-red-700 hover:bg-red-50 flex items-center justify-center transition-colors"
+                    aria-label={`ลบออเดอร์ #${order.orderNumber}`}
+                    title="ลบออเดอร์นี้"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             ))}

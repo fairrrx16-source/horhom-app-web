@@ -17,6 +17,16 @@ import type {
   TransactionType,
   UndoAction,
 } from './src/types';
+import {
+  applyClearDeletedRecords,
+  applyDeleteIngredient,
+  applyDeleteMenu,
+  applyDeleteOrder,
+  applyDeleteStockPurchase,
+  applyDeleteTransaction,
+  applyPurgeDeletedRecord,
+  applyRestoreDeletedRecord,
+} from './src/utils/shopMutations';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -296,6 +306,9 @@ async function startServer() {
         customerName?: string;
         customerPhone?: string;
         customerAddress?: string;
+        orderId?: string;
+        txId?: string;
+        orderNumber?: string;
       };
       const cart = body.cart || {};
 
@@ -313,10 +326,16 @@ async function startServer() {
         (o) => getBangkokDateString(new Date(o.createdAt)) === todayStr
       ).length;
 
-      const orderNumber = `${todayStr.replace(/-/g, '').slice(4)}-${String(
-        todayOrderCount + 1
-      ).padStart(3, '0')}`;
-      const orderId = `ord-${now.getTime()}`;
+      const orderNumber =
+        typeof body.orderNumber === 'string' && body.orderNumber.trim()
+          ? body.orderNumber.trim()
+          : `${todayStr.replace(/-/g, '').slice(4)}-${String(
+              todayOrderCount + 1
+            ).padStart(3, '0')}`;
+      const orderId =
+        typeof body.orderId === 'string' && body.orderId.trim()
+          ? body.orderId.trim()
+          : `ord-${now.getTime()}`;
 
       const items: OrderItem[] = [];
       for (const [menuId, qty] of entries) {
@@ -377,7 +396,10 @@ async function startServer() {
         note: typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined,
       };
 
-      const txId = `tx-${now.getTime()}`;
+      const txId =
+        typeof body.txId === 'string' && body.txId.trim()
+          ? body.txId.trim()
+          : `tx-${now.getTime()}`;
       const txMetaParts = [
         customerName,
         deliverySlot ? `รอบ ${deliverySlot.replace('-', ' - ')} น.` : undefined,
@@ -499,6 +521,8 @@ async function startServer() {
         totalCost?: number;
         supplierNote?: string;
         recordExpense?: boolean;
+        purchaseId?: string;
+        txId?: string;
       };
 
       const targetIng = current.ingredients.find((i) => i.id === body.ingredientId);
@@ -527,7 +551,10 @@ async function startServer() {
         i.id === targetIng.id ? { ...i, stockQty: newQty, costPerUnit: avgUnitCost } : i
       );
 
-      const purchaseId = `pur-${now.getTime()}`;
+      const purchaseId =
+        typeof body.purchaseId === 'string' && body.purchaseId.trim()
+          ? body.purchaseId.trim()
+          : `pur-${now.getTime()}`;
       const purchase: StockPurchase = {
         id: purchaseId,
         createdAt: now.toISOString(),
@@ -543,7 +570,10 @@ async function startServer() {
       const nextTransactions = [...current.transactions];
       let createdTxId: string | undefined;
       if (body.recordExpense) {
-        createdTxId = `tx-${now.getTime()}`;
+        createdTxId =
+          typeof body.txId === 'string' && body.txId.trim()
+            ? body.txId.trim()
+            : `tx-${now.getTime()}`;
         nextTransactions.push({
           id: createdTxId,
           date: getBangkokDateString(now),
@@ -670,6 +700,7 @@ async function startServer() {
         description?: string;
         amount?: number;
         date?: string;
+        txId?: string;
       };
 
       const amount = Number(body.amount);
@@ -683,7 +714,10 @@ async function startServer() {
       }
 
       const now = new Date();
-      const txId = `tx-${now.getTime()}`;
+      const txId =
+        typeof body.txId === 'string' && body.txId.trim()
+          ? body.txId.trim()
+          : `tx-${now.getTime()}`;
       const tx: Transaction = {
         id: txId,
         date: body.date || getBangkokDateString(now),
@@ -783,6 +817,202 @@ async function startServer() {
       res.status(500).json({
         verified: false,
         error: err instanceof Error ? err.message : 'ย้อนรายการล่าสุดไม่สำเร็จ',
+      });
+    }
+  });
+
+  app.post('/api/reset', (req, res) => {
+    try {
+      const fresh = { ...createStarterData(), deletedItems: [] };
+      const persisted = writeAndVerifyDb(
+        fresh,
+        (d) =>
+          d.orders.length === 0 &&
+          d.transactions.length === 0 &&
+          d.stockPurchases.length === 0,
+        {
+          sourceClientId: getClientId(req),
+          summary: 'รีเซ็ตข้อมูลร้านเริ่มใหม่จากศูนย์',
+        }
+      );
+      res.json({ verified: true, data: persisted });
+    } catch (err) {
+      res.status(500).json({
+        verified: false,
+        error: err instanceof Error ? err.message : 'รีเซ็ตข้อมูลไม่สำเร็จ',
+      });
+    }
+  });
+
+  app.delete('/api/orders/:id', (req, res) => {
+    try {
+      const current = ensureDbInitialized();
+      const trashId = typeof req.query.trashId === 'string' ? req.query.trashId : undefined;
+      const next = applyDeleteOrder(current, req.params.id, trashId);
+      if (!next) {
+        res.status(404).json({ verified: false, error: 'ไม่พบออเดอร์ที่ต้องการลบ' });
+        return;
+      }
+      const persisted = writeAndVerifyDb(
+        next,
+        (d) => !d.orders.some((o) => o.id === req.params.id),
+        { sourceClientId: getClientId(req), summary: 'ลบออเดอร์ลงประวัติถังขยะ' }
+      );
+      res.json({ verified: true, data: persisted });
+    } catch (err) {
+      res.status(500).json({
+        verified: false,
+        error: err instanceof Error ? err.message : 'ลบออเดอร์ไม่สำเร็จ',
+      });
+    }
+  });
+
+  app.delete('/api/transactions/:id', (req, res) => {
+    try {
+      const current = ensureDbInitialized();
+      const trashId = typeof req.query.trashId === 'string' ? req.query.trashId : undefined;
+      const next = applyDeleteTransaction(current, req.params.id, trashId);
+      if (!next) {
+        res.status(404).json({ verified: false, error: 'ไม่พบรายการที่ต้องการลบ' });
+        return;
+      }
+      const persisted = writeAndVerifyDb(
+        next,
+        (d) => !d.transactions.some((t) => t.id === req.params.id),
+        { sourceClientId: getClientId(req), summary: 'ลบรายการรายรับ-รายจ่าย' }
+      );
+      res.json({ verified: true, data: persisted });
+    } catch (err) {
+      res.status(500).json({
+        verified: false,
+        error: err instanceof Error ? err.message : 'ลบรายการไม่สำเร็จ',
+      });
+    }
+  });
+
+  app.delete('/api/stock-purchases/:id', (req, res) => {
+    try {
+      const current = ensureDbInitialized();
+      const trashId = typeof req.query.trashId === 'string' ? req.query.trashId : undefined;
+      const next = applyDeleteStockPurchase(current, req.params.id, trashId);
+      if (!next) {
+        res.status(404).json({ verified: false, error: 'ไม่พบรายการซื้อวัตถุดิบ' });
+        return;
+      }
+      const persisted = writeAndVerifyDb(
+        next,
+        (d) => !d.stockPurchases.some((p) => p.id === req.params.id),
+        { sourceClientId: getClientId(req), summary: 'ลบรายการซื้อวัตถุดิบ' }
+      );
+      res.json({ verified: true, data: persisted });
+    } catch (err) {
+      res.status(500).json({
+        verified: false,
+        error: err instanceof Error ? err.message : 'ลบรายการซื้อวัตถุดิบไม่สำเร็จ',
+      });
+    }
+  });
+
+  app.delete('/api/ingredients/:id', (req, res) => {
+    try {
+      const current = ensureDbInitialized();
+      const trashId = typeof req.query.trashId === 'string' ? req.query.trashId : undefined;
+      const next = applyDeleteIngredient(current, req.params.id, trashId);
+      if (!next) {
+        res.status(404).json({ verified: false, error: 'ไม่พบวัตถุดิบที่ต้องการลบ' });
+        return;
+      }
+      const persisted = writeAndVerifyDb(
+        next,
+        (d) => !d.ingredients.some((i) => i.id === req.params.id),
+        { sourceClientId: getClientId(req), summary: 'ลบวัตถุดิบ' }
+      );
+      res.json({ verified: true, data: persisted });
+    } catch (err) {
+      res.status(500).json({
+        verified: false,
+        error: err instanceof Error ? err.message : 'ลบวัตถุดิบไม่สำเร็จ',
+      });
+    }
+  });
+
+  app.delete('/api/menus/:id', (req, res) => {
+    try {
+      const current = ensureDbInitialized();
+      const trashId = typeof req.query.trashId === 'string' ? req.query.trashId : undefined;
+      const next = applyDeleteMenu(current, req.params.id, trashId);
+      if (!next) {
+        res.status(404).json({ verified: false, error: 'ไม่พบเมนูที่ต้องการลบ' });
+        return;
+      }
+      const persisted = writeAndVerifyDb(
+        next,
+        (d) => !d.menus.some((m) => m.id === req.params.id),
+        { sourceClientId: getClientId(req), summary: 'ลบเมนูอาหาร' }
+      );
+      res.json({ verified: true, data: persisted });
+    } catch (err) {
+      res.status(500).json({
+        verified: false,
+        error: err instanceof Error ? err.message : 'ลบเมนูไม่สำเร็จ',
+      });
+    }
+  });
+
+  app.post('/api/deleted/:id/restore', (req, res) => {
+    try {
+      const current = ensureDbInitialized();
+      const next = applyRestoreDeletedRecord(current, req.params.id);
+      if (!next) {
+        res.status(404).json({ verified: false, error: 'ไม่พบรายการที่จะกู้คืน' });
+        return;
+      }
+      const persisted = writeAndVerifyDb(
+        next,
+        (d) => !(d.deletedItems || []).some((item) => item.id === req.params.id),
+        { sourceClientId: getClientId(req), summary: 'กู้คืนรายการที่ลบ' }
+      );
+      res.json({ verified: true, data: persisted });
+    } catch (err) {
+      res.status(500).json({
+        verified: false,
+        error: err instanceof Error ? err.message : 'กู้คืนรายการไม่สำเร็จ',
+      });
+    }
+  });
+
+  app.delete('/api/deleted/:id', (req, res) => {
+    try {
+      const current = ensureDbInitialized();
+      const next = applyPurgeDeletedRecord(current, req.params.id);
+      const persisted = writeAndVerifyDb(
+        next,
+        (d) => !(d.deletedItems || []).some((item) => item.id === req.params.id),
+        { sourceClientId: getClientId(req), summary: 'ลบประวัติถาวร' }
+      );
+      res.json({ verified: true, data: persisted });
+    } catch (err) {
+      res.status(500).json({
+        verified: false,
+        error: err instanceof Error ? err.message : 'ลบประวัติถาวรไม่สำเร็จ',
+      });
+    }
+  });
+
+  app.delete('/api/deleted', (req, res) => {
+    try {
+      const current = ensureDbInitialized();
+      const next = applyClearDeletedRecords(current);
+      const persisted = writeAndVerifyDb(
+        next,
+        (d) => (d.deletedItems || []).length === 0,
+        { sourceClientId: getClientId(req), summary: 'ล้างประวัติที่ลบทั้งหมด' }
+      );
+      res.json({ verified: true, data: persisted });
+    } catch (err) {
+      res.status(500).json({
+        verified: false,
+        error: err instanceof Error ? err.message : 'ล้างประวัติที่ลบไม่สำเร็จ',
       });
     }
   });
