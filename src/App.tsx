@@ -53,7 +53,7 @@ import {
   SummaryPeriod,
 } from './utils/shopCalculations';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { HorhomLogo } from './components/HorhomLogo';
+import { HorhomAppIcon } from './components/HorhomLogo';
 import { ShareShopModal } from './components/ShareShopModal';
 import { TrashRestoreModal } from './components/TrashRestoreModal';
 import { OverviewPage } from './components/OverviewPage';
@@ -567,14 +567,25 @@ export default function App() {
     <div className="min-h-screen bg-[#FAF4E6] text-[#2F1D12] flex flex-col lg:flex-row">
       {/* Desktop / iPad Landscape Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#FFFDF9] border-r border-[#E8DEC8] z-30">
-        <div className="p-4 border-b border-[#E8DEC8]">
+        <div className="p-3.5 border-b border-[#E8DEC8]">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className="w-full rounded-2xl bg-[#FAF1DF] border border-[#E8DEC8] px-4 py-2.5 flex items-center justify-center hover:brightness-[0.98] transition"
+            className="w-full rounded-2xl bg-gradient-to-br from-[#4E2E1B] to-[#3A2112] border border-[#6A4228] px-3.5 py-3 flex items-center gap-3 text-left shadow-sm hover:brightness-105 transition"
             aria-label="กลับหน้าภาพรวมร้าน Horhom"
           >
-            <HorhomLogo className="h-20 w-auto" />
+            <HorhomAppIcon sizeClass="w-14 h-14" roundedClass="rounded-2xl" />
+            <div className="min-w-0">
+              <p className="font-display text-xl font-bold text-[#FFF7E8] leading-tight truncate">
+                หอหอม
+              </p>
+              <p className="text-[11px] font-bold tracking-[0.14em] text-[#ECCB9F] uppercase mt-0.5">
+                HORHOM
+              </p>
+              <p className="text-xs text-[#DFC8AE] mt-0.5 truncate">
+                ครัวข้าวเด็กหอ
+              </p>
+            </div>
           </button>
         </div>
 
@@ -665,26 +676,29 @@ export default function App() {
       </aside>
 
       {/* Mobile / Portrait Tablet Top Bar */}
-      <header className="lg:hidden sticky top-0 z-30 h-[56px] bg-[#FFFDF9]/95 backdrop-blur-md border-b border-[#E8DEC8] px-3.5 flex items-center justify-between gap-2">
+      <header className="lg:hidden sticky top-0 z-30 h-[60px] bg-gradient-to-r from-[#4B2D1B] to-[#3B2213] text-[#FFF8EC] border-b border-[#6A4228] px-3.5 flex items-center justify-between gap-2 shadow-xs">
         <button
           type="button"
           onClick={() => setActiveTab('overview')}
-          className="flex items-center gap-2 shrink-0"
+          className="flex items-center gap-2.5 shrink-0"
           aria-label="กลับหน้าภาพรวมร้าน Horhom"
         >
-          <div className="h-10 px-2 rounded-xl bg-[#FAF1DF] border border-[#E8DEC8] flex items-center justify-center">
-            <HorhomLogo className="h-8 w-auto" />
+          <HorhomAppIcon sizeClass="w-10 h-10" roundedClass="rounded-xl" />
+          <div className="text-left leading-tight">
+            <span className="block font-display text-lg font-bold text-[#FFF8EC] whitespace-nowrap">
+              หอหอม
+            </span>
+            <span className="block text-[10px] font-bold tracking-[0.14em] text-[#ECCB9F] uppercase">
+              HORHOM
+            </span>
           </div>
-          <span className="font-display text-lg font-bold text-[#6D4325] whitespace-nowrap">
-            หอหอม
-          </span>
         </button>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setShareOpen(true)}
-            className="min-h-[40px] px-3 rounded-2xl border border-[#C5E0C9] bg-[#EDF6EE] text-xs font-bold text-[#25623D] flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[40px] px-3 rounded-2xl border border-[#499C6B] bg-[#2F7A4D] hover:bg-[#25623D] text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap"
           >
             <Share2 className="w-3.5 h-3.5" />
             <span>แชร์</span>
@@ -694,10 +708,10 @@ export default function App() {
             type="button"
             onClick={() => loadShop()}
             disabled={isSyncing}
-            className="min-h-[40px] px-3 rounded-2xl border border-[#E8DEC8] bg-[#FAF4E6] text-xs font-semibold text-[#2F1D12] flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[40px] px-3 rounded-2xl border border-[#7C5034] bg-[#5E3A23] hover:bg-[#6D442A] text-xs font-semibold text-[#FFF4E2] flex items-center gap-1.5 whitespace-nowrap"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 text-[#2F7A4D] ${isSyncing ? 'animate-spin' : ''}`}
+              className={`w-3.5 h-3.5 text-[#ECCB9F] ${isSyncing ? 'animate-spin' : ''}`}
             />
             <span className="hidden sm:inline">
               {lastSyncedAt ? `อัปเดต ${lastSyncedAt}` : 'รีเฟรช'}

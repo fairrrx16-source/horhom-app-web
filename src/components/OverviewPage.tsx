@@ -24,7 +24,7 @@ import {
   getLowStockIngredients,
   getTodayMetrics,
 } from '../utils/shopCalculations';
-import { HorhomLogo } from './HorhomLogo';
+import { HorhomAppIcon } from './HorhomLogo';
 
 interface OverviewPageProps {
   data: ShopData;
@@ -56,17 +56,21 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Cozy Homey Welcome Header */}
-      <div className="rounded-3xl bg-[#FFFDF9] border border-[#E8DEC8] p-5 sm:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-5">
+      {/* Cozy Homey Welcome Header with High-Contrast Cocoa Backdrop */}
+      <div className="rounded-3xl bg-gradient-to-r from-[#4B2D1B] via-[#59351F] to-[#432716] border border-[#6E442A] p-5 sm:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-5 shadow-sm text-[#FFF8EC]">
         <div className="flex items-center gap-4">
-          <div className="hidden sm:flex w-28 h-20 rounded-2xl bg-[#FAF1DF] border border-[#E8DEC8] p-2 items-center justify-center shrink-0">
-            <HorhomLogo className="w-full h-full" />
-          </div>
+          <HorhomAppIcon
+            sizeClass="w-20 h-20 sm:w-24 sm:h-24"
+            roundedClass="rounded-2xl"
+          />
           <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#2F1D12] text-balance">
+            <p className="text-xs font-bold tracking-[0.14em] text-[#ECCB9F] uppercase">
+              HORHOM · ครัวข้าวเด็กหอ
+            </p>
+            <h1 className="mt-0.5 font-display text-2xl sm:text-3xl font-bold text-[#FFF8EC] text-balance">
               ร้านหอหอม · Horhom
             </h1>
-            <p className="mt-1 text-sm sm:text-base text-[#6D5748]">
+            <p className="mt-1 text-sm sm:text-base text-[#EBD4B7]">
               เมนูพร้อมขาย {data.menus.filter((m) => m.active).length} เมนู · ออเดอร์ค้างทำ{' '}
               {metrics.pendingOrders.length} รายการ
             </p>
@@ -77,15 +81,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <button
             type="button"
             onClick={onQuickTodaySummary}
-            className="min-h-[48px] px-4 py-2.5 rounded-2xl border border-[#C5E0C9] bg-[#EDF6EE] text-[#25623D] hover:bg-[#E1F1E3] font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
+            className="min-h-[48px] px-4 py-2.5 rounded-2xl border border-[#E8D2B0] bg-[#FFF7E8] text-[#4A2C19] hover:bg-[#F8EAD1] font-semibold flex items-center gap-2 transition-colors whitespace-nowrap"
           >
-            <BarChart3 className="w-4 h-4" />
+            <BarChart3 className="w-4 h-4 text-[#2F7A4D]" />
             <span>ดูยอดขาย-กำไรวันนี้</span>
           </button>
           <button
             type="button"
             onClick={() => onNavigate('orders')}
-            className="min-h-[48px] px-5 py-2.5 rounded-2xl bg-[#2F7A4D] hover:bg-[#25623D] text-white font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shadow-xs"
+            className="min-h-[48px] px-5 py-2.5 rounded-2xl border border-[#499C6B] bg-[#2F7A4D] hover:bg-[#25623D] text-white font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shadow-xs"
           >
             <Plus className="w-5 h-5" />
             <span>รับออเดอร์ใหม่</span>

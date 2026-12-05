@@ -15,6 +15,22 @@ export const HorhomLogo: React.FC<{ className?: string }> = ({
   />
 );
 
+export const HorhomAppIcon: React.FC<{
+  sizeClass?: string;
+  roundedClass?: string;
+}> = ({ sizeClass = 'w-10 h-10', roundedClass = 'rounded-xl' }) => (
+  <div
+    className={`${sizeClass} ${roundedClass} bg-[#FAF3E3] ring-2 ring-[#F0D4B0]/85 shadow-md overflow-hidden shrink-0 flex items-center justify-center`}
+  >
+    <img
+      src={HORHOM_LOGO_SRC}
+      alt="Horhom หอหอม"
+      referrerPolicy="no-referrer"
+      className="w-full h-full object-cover scale-[1.06] select-none"
+    />
+  </div>
+);
+
 export const MENU_COLOR_THEMES: Record<
   MenuColorTheme,
   {
