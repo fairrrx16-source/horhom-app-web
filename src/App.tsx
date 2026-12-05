@@ -4,7 +4,6 @@ import {
   BarChart3,
   CheckCircle2,
   Home,
-  Loader2,
   Package,
   RefreshCw,
   Share2,
@@ -27,6 +26,7 @@ import {
   addTransactionApi,
   createOrderApi,
   fetchShopData,
+  getInitialLocalShopData,
   recordStockPurchaseApi,
   saveIngredientApi,
   saveMenuAndRecipeApi,
@@ -64,9 +64,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MainTab>('overview');
   const [summaryPeriod, setSummaryPeriod] = useState<SummaryPeriod>('today');
 
-  const [shopData, setShopData] = useState<ShopData | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [shopData, setShopData] = useState<ShopData>(() => getInitialLocalShopData());
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -100,41 +98,27 @@ export default function App() {
     setLastSyncedAt(`${timeStr} น.`);
   }, []);
 
-  const loadShop = useCallback(
-    async (silent = false) => {
-      try {
-        if (!silent) {
-          setIsLoading(true);
-        } else {
-          setIsSyncing(true);
-        }
-        setLoadError(null);
-        const data = await fetchShopData();
-        setShopData(data);
-        markSyncedNow();
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : 'ไม่สามารถโหลดข้อมูลร้านได้ กรุณาลองใหม่';
-        setLoadError(msg);
-        if (silent) showToast('error', msg);
-      } finally {
-        setIsLoading(false);
-        setIsSyncing(false);
-      }
-    },
-    [markSyncedNow, showToast]
-  );
+  const loadShop = useCallback(async () => {
+    try {
+      setIsSyncing(true);
+      const data = await fetchShopData();
+      setShopData(data);
+      markSyncedNow();
+    } catch {
+      setShopData(getInitialLocalShopData());
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [markSyncedNow]);
 
   useEffect(() => {
-    loadShop(false);
+    loadShop();
   }, [loadShop]);
 
   useEffect(() => {
     const unsubscribe = subscribeShopRealtime({
       onShopData: (nextData, meta) => {
         setShopData(nextData);
-        setIsLoading(false);
-        setLoadError(null);
         markSyncedNow();
         if (meta?.isRemote) {
           showToast(
@@ -152,7 +136,7 @@ export default function App() {
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        loadShop(true);
+        loadShop();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -366,9 +350,7 @@ export default function App() {
     }
   };
 
-  const lowStockCount = shopData
-    ? getLowStockIngredients(shopData.ingredients).length
-    : 0;
+  const lowStockCount = getLowStockIngredients(shopData.ingredients).length;
 
   return (
     <div className="min-h-screen bg-[#FAF4E6] text-[#2F1D12] flex flex-col lg:flex-row">
@@ -430,7 +412,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => loadShop(true)}
+            onClick={() => loadShop()}
             disabled={isSyncing}
             className="w-full min-h-[44px] px-3 rounded-2xl border border-[#E8DEC8] bg-[#FAF4E6] hover:bg-[#F3EAD6] text-xs font-semibold text-[#2F1D12] flex items-center justify-between gap-2 transition-colors"
           >
@@ -475,7 +457,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => loadShop(true)}
+            onClick={() => loadShop()}
             disabled={isSyncing}
             className="min-h-[40px] px-3 rounded-2xl border border-[#E8DEC8] bg-[#FAF4E6] text-xs font-semibold text-[#2F1D12] flex items-center gap-1.5 whitespace-nowrap"
           >
@@ -511,80 +493,59 @@ export default function App() {
           </div>
         )}
 
-        {isLoading ? (
-          <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-[#6D5748]">
-            <Loader2 className="w-8 h-8 animate-spin text-[#2F7A4D]" />
-            <p className="text-base font-medium">กำลังโหลดข้อมูลร้านหอหอม...</p>
-          </div>
-        ) : loadError || !shopData ? (
-          <div className="max-w-md mx-auto my-12 p-6 rounded-3xl bg-white border border-red-200 text-center space-y-3">
-            <AlertCircle className="w-8 h-8 text-red-700 mx-auto" />
-            <p className="font-semibold text-[#2F1D12]">
-              {loadError || 'ไม่พบข้อมูลร้าน'}
-            </p>
-            <button
-              type="button"
-              onClick={() => loadShop(false)}
-              className="min-h-[48px] px-5 py-2.5 rounded-2xl bg-[#2F7A4D] text-white font-semibold"
-            >
-              ลองโหลดใหม่อีกครั้ง
-            </button>
-          </div>
-        ) : (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7">
-            {activeTab === 'overview' && (
-              <OverviewPage
-                data={shopData}
-                onNavigate={setActiveTab}
-                onQuickTodaySummary={() => {
-                  setSummaryPeriod('today');
-                  setActiveTab('summary');
-                }}
-                onCompleteOrder={handleRequestCompleteOrder}
-              />
-            )}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7">
+          {activeTab === 'overview' && (
+            <OverviewPage
+              data={shopData}
+              onNavigate={setActiveTab}
+              onQuickTodaySummary={() => {
+                setSummaryPeriod('today');
+                setActiveTab('summary');
+              }}
+              onCompleteOrder={handleRequestCompleteOrder}
+            />
+          )}
 
-            {activeTab === 'orders' && (
-              <OrdersPage
-                data={shopData}
-                isSaving={isSaving}
-                lastUndo={lastUndo}
-                onSubmitOrder={handleSubmitOrder}
-                onCompleteOrder={handleRequestCompleteOrder}
-                onRequestUndo={handleRequestUndo}
-                onSaveMenuAndRecipe={handleSaveMenuAndRecipe}
-              />
-            )}
+          {activeTab === 'orders' && (
+            <OrdersPage
+              data={shopData}
+              isSaving={isSaving}
+              lastUndo={lastUndo}
+              onSubmitOrder={handleSubmitOrder}
+              onCompleteOrder={handleRequestCompleteOrder}
+              onRequestUndo={handleRequestUndo}
+              onSaveMenuAndRecipe={handleSaveMenuAndRecipe}
+            />
+          )}
 
-            {activeTab === 'inventory' && (
-              <InventoryPage
-                data={shopData}
-                isSaving={isSaving}
-                onRecordStockPurchase={handleRecordStockPurchase}
-                onSaveIngredient={handleSaveIngredient}
-                onSaveMenuAndRecipe={handleSaveMenuAndRecipe}
-              />
-            )}
+          {activeTab === 'inventory' && (
+            <InventoryPage
+              data={shopData}
+              isSaving={isSaving}
+              onRecordStockPurchase={handleRecordStockPurchase}
+              onSaveIngredient={handleSaveIngredient}
+              onSaveMenuAndRecipe={handleSaveMenuAndRecipe}
+            />
+          )}
 
-            {activeTab === 'ledger' && (
-              <LedgerPage
-                data={shopData}
-                isSaving={isSaving}
-                lastUndo={lastUndo}
-                onAddTransaction={handleAddTransaction}
-                onRequestUndo={handleRequestUndo}
-              />
-            )}
+          {activeTab === 'ledger' && (
+            <LedgerPage
+              data={shopData}
+              isSaving={isSaving}
+              lastUndo={lastUndo}
+              onAddTransaction={handleAddTransaction}
+              onRequestUndo={handleRequestUndo}
+            />
+          )}
 
-            {activeTab === 'summary' && (
-              <SummaryPage
-                data={shopData}
-                period={summaryPeriod}
-                onChangePeriod={setSummaryPeriod}
-              />
-            )}
-          </div>
-        )}
+          {activeTab === 'summary' && (
+            <SummaryPage
+              data={shopData}
+              period={summaryPeriod}
+              onChangePeriod={setSummaryPeriod}
+            />
+          )}
+        </div>
       </main>
 
       {/* Mobile & Tablet Portrait Bottom Tab Bar (5 main menus) */}
